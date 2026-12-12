@@ -1,0 +1,80 @@
+services:
+  bd-sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: hotelpms-bd
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${SQL_CONTRASENA:-HotelPms!2026Segura}"
+      MSSQL_PID: "Express"
+      TZ: "America/Lima"
+    ports:
+      - "${PUERTO_SQL:-1433}:1433"
+    volumes:
+      - datos_sqlserver:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$${MSSQL_SA_PASSWORD}\" -C -Q \"SELECT 1\" || /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$${MSSQL_SA_PASSWORD}\" -Q \"SELECT 1\""]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+    networks:
+      - red-hotel
+
+  inicializador-bd:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: hotelpms-init-bd
+    depends_on:
+      bd-sqlserver:
+        condition: service_healthy
+    environment:
+      SA_PASSWORD: "${SQL_CONTRASENA:-HotelPms!2026Segura}"
+    volumes:
+      - ./database:/scripts:ro
+    entrypoint: ["/bin/bash", "/scripts/init-db.sh"]
+    restart: "no"
+    networks:
+      - red-hotel
+
+  servidor-api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: hotelpms-api
+    restart: unless-stopped
+    depends_on:
+      inicializador-bd:
+        condition: service_completed_successfully
+    environment:
+      ASPNETCORE_ENVIRONMENT: "Production"
+      ASPNETCORE_URLS: "http://+:8080"
+      ConnectionStrings__ConexionHotel: "Server=bd-sqlserver,1433;Database=HotelPMS;User Id=sa;Password=${SQL_CONTRASENA:-HotelPms!2026Segura};TrustServerCertificate=True;MultipleActiveResultSets=True"
+      Jwt__Clave: "${JWT_CLAVE:-ClaveSecretaSuperSeguraHotelPms2026ParaProduccionVps!}"
+      Jwt__Emisor: "${JWT_EMISOR:-HotelPmsApi}"
+      Jwt__Audiencia: "${JWT_AUDIENCIA:-HotelPmsCliente}"
+      ConfiguracionHotel__TasaImpuesto: "${IMPUESTO_TASA:-0.18}"
+      TZ: "America/Lima"
+    ports:
+      - "${PUERTO_API:-5000}:8080"
+    networks:
+      - red-hotel
+
+  cliente-web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: hotelpms-web
+    restart: unless-stopped
+    depends_on:
+      - servidor-api
+    ports:
+      - "${PUERTO_WEB:-80}:80"
+    networks:
+      - red-hotel
+
+volumes:
+  datos_sqlserver:
+
+networks:
+  red-hotel:
+    driver: bridge

@@ -1,0 +1,44 @@
+:root {
+  /* Paleta hotelera sobria y elegante */
+  --color-primario: #1b2a4a;
+  --color-primario-oscuro: #111c33;
+  --color-primario-suave: #eef2f8;
+  --color-acento: #c89b3c;
+  --color-acento-suave: #fbf6ea;
+
+  --fondo-app: #f4f6f9;
+  --fondo-tarjeta: #ffffff;
+  --fondo-sutil: #f8fafc;
+  --borde-suave: #e2e8f0;
+  --borde-medio: #cbd5e1;
+
+  --texto-principal: #0f172a;
+  --texto-secundario: #475569;
+  --texto-tenue: #64748b;
+
+  /* Estados semánticos */
+  --exito: #15803d;
+  --exito-fondo: #dcfce7;
+  --advertencia: #b45309;
+  --advertencia-fondo: #fef3c7;
+  --peligro: #b91c1c;
+  --peligro-fondo: #fee2e2;
+  --info: #1d4ed8;
+  --info-fondo: #dbeafe;
+  --morado: #6d28d9;
+  --morado-fondo: #ede9fe;
+  --naranja: #c2410c;
+  --naranja-fondo: #ffedd5;
+
+  --radio-sm: 6px;
+  --radio-md: 10px;
+  --radio-lg: 14px;
+
+  --sombra-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --sombra-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --sombra-lg: 0 12px 28px rgba(15, 23, 42, 0.14);
+
+  --ancho-barra: 252px;
+  --alto-encabezado: 62px;
+  --fuente-base: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
