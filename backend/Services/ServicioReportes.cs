@@ -52,6 +52,81 @@ public class ServicioReportes
             })
             .ToListAsync();
 
+        var reservasHoy = await _contexto.Reservas
+            .Include(r => r.HuespedTitular)
+            .Include(r => r.HabitacionesAsignadas).ThenInclude(rh => rh.Habitacion)
+            .Where(r =>
+                ((r.Estado == "CONFIRMADA" || r.Estado == "PENDIENTE") && r.FechaEntradaProgramada >= hoy && r.FechaEntradaProgramada < manana)
+                || (r.FechaCheckInReal.HasValue && r.FechaCheckInReal.Value >= hoy && r.FechaCheckInReal.Value < manana)
+                || (r.Estado == "EN_CASA" && r.FechaSalidaProgramada < manana)
+                || (r.Estado == "CHECK_OUT" && r.FechaCheckOutReal.HasValue && r.FechaCheckOutReal.Value >= hoy && r.FechaCheckOutReal.Value < manana))
+            .ToListAsync();
+
+        var llegadasDelDia = reservasHoy
+            .Where(r =>
+                ((r.Estado == "CONFIRMADA" || r.Estado == "PENDIENTE") && r.FechaEntradaProgramada >= hoy && r.FechaEntradaProgramada < manana)
+                || (r.FechaCheckInReal.HasValue && r.FechaCheckInReal.Value >= hoy && r.FechaCheckInReal.Value < manana))
+            .Select(r =>
+            {
+                var fechaRef = r.FechaCheckInReal ?? r.FechaEntradaProgramada;
+                return new
+                {
+                    r.ReservaId,
+                    r.CodigoReserva,
+                    Huesped = r.HuespedTitular != null ? $"{r.HuespedTitular.Nombres} {r.HuespedTitular.Apellidos}" : "",
+                    Habitaciones = r.HabitacionesAsignadas
+                        .Where(rh => rh.Estado == "ACTIVA" || rh.Estado == "FINALIZADA")
+                        .Select(rh => rh.Habitacion != null ? rh.Habitacion.Numero : "")
+                        .Where(n => !string.IsNullOrEmpty(n))
+                        .Distinct()
+                        .ToList(),
+                    Hora = fechaRef.Hour,
+                    HoraTexto = fechaRef.ToString("HH:mm"),
+                    r.Canal,
+                    r.FechaEntradaProgramada,
+                    r.FechaCheckInReal,
+                    r.Estado,
+                    Completada = r.Estado == "EN_CASA" || r.Estado == "CHECK_OUT"
+                };
+            })
+            .OrderBy(x => x.Hora)
+            .ThenBy(x => x.HoraTexto)
+            .ToList();
+
+        var salidasDelDia = reservasHoy
+            .Where(r =>
+                (r.Estado == "EN_CASA" && r.FechaSalidaProgramada < manana)
+                || (r.Estado == "CHECK_OUT" && r.FechaCheckOutReal.HasValue && r.FechaCheckOutReal.Value >= hoy && r.FechaCheckOutReal.Value < manana))
+            .Select(r =>
+            {
+                var fechaRef = r.Estado == "CHECK_OUT" && r.FechaCheckOutReal.HasValue
+                    ? r.FechaCheckOutReal.Value
+                    : (r.FechaSalidaProgramada < hoy ? DateTime.Now : r.FechaSalidaProgramada);
+                return new
+                {
+                    r.ReservaId,
+                    r.CodigoReserva,
+                    Huesped = r.HuespedTitular != null ? $"{r.HuespedTitular.Nombres} {r.HuespedTitular.Apellidos}" : "",
+                    Habitaciones = r.HabitacionesAsignadas
+                        .Where(rh => rh.Estado == "ACTIVA" || rh.Estado == "FINALIZADA")
+                        .Select(rh => rh.Habitacion != null ? rh.Habitacion.Numero : "")
+                        .Where(n => !string.IsNullOrEmpty(n))
+                        .Distinct()
+                        .ToList(),
+                    Hora = fechaRef.Hour,
+                    HoraTexto = fechaRef.ToString("HH:mm"),
+                    r.Canal,
+                    r.FechaSalidaProgramada,
+                    r.FechaCheckOutReal,
+                    r.Estado,
+                    Completada = r.Estado == "CHECK_OUT",
+                    Atrasada = r.Estado == "EN_CASA" && r.FechaSalidaProgramada < hoy
+                };
+            })
+            .OrderBy(x => x.Hora)
+            .ThenBy(x => x.HoraTexto)
+            .ToList();
+
         var productosStockBajo = await _contexto.Productos
             .Where(p => p.Activo && p.StockActual <= p.StockMinimo)
             .Select(p => new { p.ProductoId, p.Nombre, p.Categoria, p.StockActual, p.StockMinimo })
@@ -104,6 +179,11 @@ public class ServicioReportes
             },
             LlegadasEsperadas = llegadasEsperadas,
             SalidasPendientes = salidasPendientes,
+            FlujoHoy = new
+            {
+                Llegadas = llegadasDelDia,
+                Salidas = salidasDelDia
+            },
             ProductosStockBajo = productosStockBajo,
             IncidenciasAbiertas = incidenciasAbiertas,
             PendientesBitacora = pendientesBitacora
@@ -369,5 +449,127 @@ public class ServicioReportes
         }
 
         return registros;
+    }
+
+    public async Task<object> ObtenerHistorialHabitacionesUsadasAsync(DateTime inicio, DateTime fin, int? habitacionId = null)
+    {
+        var finInclusivo = fin.Date.AddDays(1);
+
+        var consulta = _contexto.ReservaHabitaciones
+            .Include(rh => rh.Reserva).ThenInclude(r => r!.HuespedTitular)
+            .Include(rh => rh.Habitacion).ThenInclude(h => h!.TipoHabitacion)
+            .Include(rh => rh.Tarifa)
+            .Include(rh => rh.Acompanantes).ThenInclude(a => a.Huesped)
+            .Where(rh => rh.Estado != "CANCELADA"
+                && rh.Reserva != null
+                && (rh.Reserva.Estado == "EN_CASA" || rh.Reserva.Estado == "CHECK_OUT")
+                && (rh.Reserva.FechaCheckInReal ?? rh.FechaInicio) < finInclusivo
+                && (rh.Reserva.FechaCheckOutReal ?? rh.FechaFin) >= inicio.Date);
+
+        if (habitacionId.HasValue)
+            consulta = consulta.Where(rh => rh.HabitacionId == habitacionId.Value);
+
+        var asignaciones = await consulta
+            .OrderByDescending(rh => rh.Reserva!.FechaCheckInReal ?? rh.FechaInicio)
+            .ToListAsync();
+
+        var reservaIds = asignaciones.Select(a => a.ReservaId).Distinct().ToList();
+        var folios = await _contexto.Folios
+            .Include(f => f.Cargos)
+            .Include(f => f.Pagos)
+            .Include(f => f.Comprobantes)
+            .Where(f => f.ReservaId.HasValue && reservaIds.Contains(f.ReservaId.Value) && f.Estado != "ANULADO")
+            .ToListAsync();
+
+        return asignaciones.Select(rh =>
+        {
+            var r = rh.Reserva!;
+            var folio = folios.FirstOrDefault(f => f.ReservaHabitacionId == rh.ReservaHabitacionId)
+                ?? folios.FirstOrDefault(f => f.ReservaId == rh.ReservaId && f.TipoFolio == "MAESTRO");
+
+            var cargosActivos = folio?.Cargos.Where(c => !c.Anulado).ToList() ?? new();
+            var pagosActivos = folio?.Pagos.Where(p => !p.Anulado).ToList() ?? new();
+            var comprobantesActivos = folio?.Comprobantes.Where(c => c.Estado == "EMITIDO").ToList() ?? new();
+
+            var totalHospedaje = cargosActivos
+                .Where(c => c.TipoCargo == "HOSPEDAJE" || c.TipoCargo == "EARLY_LATE")
+                .Sum(c => (c.Cantidad * c.PrecioUnitario) - c.Descuento);
+
+            var totalConsumos = cargosActivos
+                .Where(c => c.TipoCargo != "HOSPEDAJE" && c.TipoCargo != "EARLY_LATE")
+                .Sum(c => (c.Cantidad * c.PrecioUnitario) - c.Descuento);
+
+            var totalCargos = Math.Round(totalHospedaje + totalConsumos, 2);
+            var totalPagado = Math.Round(pagosActivos.Sum(p => Math.Round(p.MontoOriginal * p.TipoCambio, 2)), 2);
+
+            return new
+            {
+                rh.ReservaHabitacionId,
+                rh.ReservaId,
+                CodigoReserva = r.CodigoReserva,
+                EstadoReserva = r.Estado,
+                EstadoAsignacion = rh.Estado,
+                rh.MotivoCambio,
+                r.Canal,
+                r.EsReservaGrupal,
+                r.Observaciones,
+                rh.HabitacionId,
+                HabitacionNumero = rh.Habitacion?.Numero ?? "",
+                TipoHabitacion = rh.Habitacion?.TipoHabitacion?.Nombre ?? "",
+                Piso = rh.Habitacion?.Piso ?? 0,
+                TitularNombre = r.HuespedTitular != null ? $"{r.HuespedTitular.Nombres} {r.HuespedTitular.Apellidos}" : "",
+                TitularDocumento = r.HuespedTitular != null ? $"{r.HuespedTitular.TipoDocumento} {r.HuespedTitular.NumeroDocumento}" : "",
+                TitularTelefono = r.HuespedTitular?.Telefono,
+                TitularNacionalidad = r.HuespedTitular?.Nacionalidad,
+                Acompanantes = rh.Acompanantes.Select(a => new
+                {
+                    NombreCompleto = a.Huesped != null ? $"{a.Huesped.Nombres} {a.Huesped.Apellidos}" : "",
+                    Documento = a.Huesped != null ? $"{a.Huesped.TipoDocumento} {a.Huesped.NumeroDocumento}" : "",
+                    a.FechaIngreso,
+                    a.FechaSalida
+                }).ToList(),
+                TarifaDescripcion = rh.Tarifa != null
+                    ? (rh.Tarifa.Modalidad == "HORAS" ? $"{rh.Tarifa.CantidadHoras} horas" : "Por Noche")
+                    : "Precio manual",
+                rh.PrecioPactado,
+                FechaEntradaReal = r.FechaCheckInReal ?? rh.FechaInicio,
+                FechaSalidaReal = r.FechaCheckOutReal ?? rh.FechaFin,
+                rh.CantidadLlavesEntregadas,
+                rh.PlacaVehiculo,
+                rh.VehiculoDetalle,
+                rh.EspacioCochera,
+                FolioId = folio?.FolioId,
+                TipoFolio = folio?.TipoFolio,
+                TotalHospedaje = Math.Round(totalHospedaje, 2),
+                TotalConsumos = Math.Round(totalConsumos, 2),
+                TotalCargos = totalCargos,
+                TotalPagado = totalPagado,
+                SaldoPendiente = Math.Round(totalCargos - totalPagado, 2),
+                MetodosPago = string.Join(", ", pagosActivos.Select(p => $"{p.MetodoPago} ({p.Moneda} {p.MontoOriginal:N2})")),
+                Comprobantes = string.Join(", ", comprobantesActivos.Select(c => $"{c.TipoComprobante} {c.Serie}-{c.Numero:D6}")),
+                CargosDetalle = cargosActivos.Select(c => new
+                {
+                    c.FolioCargoId,
+                    c.TipoCargo,
+                    c.Descripcion,
+                    c.Cantidad,
+                    c.PrecioUnitario,
+                    c.Descuento,
+                    Subtotal = Math.Round((c.Cantidad * c.PrecioUnitario) - c.Descuento, 2),
+                    c.FechaCargo
+                }).ToList(),
+                PagosDetalle = pagosActivos.Select(p => new
+                {
+                    p.PagoId,
+                    p.MetodoPago,
+                    p.Moneda,
+                    p.TipoCambio,
+                    p.MontoOriginal,
+                    MontoMonedaBase = Math.Round(p.MontoOriginal * p.TipoCambio, 2),
+                    p.NumeroReferencia,
+                    p.FechaPago
+                }).ToList()
+            };
+        }).ToList();
     }
 }

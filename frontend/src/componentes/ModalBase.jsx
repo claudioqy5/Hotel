@@ -1,5 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
+import './ModalBase.css';
 
 export default function ModalBase({ abierto, titulo, alCerrar, children, pie, grande = false }) {
   if (!abierto) return null;

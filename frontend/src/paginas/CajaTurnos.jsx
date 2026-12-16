@@ -5,6 +5,7 @@ import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import InsigniaEstado from '../componentes/InsigniaEstado';
 import ModalBase from '../componentes/ModalBase';
 import { formatearFechaHora, formatearMoneda } from '../utilidades/formato';
+import './CajaTurnos.css';
 
 export default function CajaTurnos() {
   const { exito, error } = usarNotificaciones();
@@ -93,7 +94,7 @@ export default function CajaTurnos() {
           </p>
           <form onSubmit={abrirCaja}>
             <div className="campo-grupo">
-              <label className="campo-etiqueta">Monto Inicial en Efectivo (Fondo de Caja)</label>
+              <label className="campo-etiqueta">Dinero inicial en caja</label>
               <input type="number" step="0.01" min="0" className="campo-entrada" value={montoInicial} onChange={(e) => setMontoInicial(e.target.value)} required />
             </div>
             <div className="campo-grupo">
@@ -140,15 +141,15 @@ export default function CajaTurnos() {
                 <div style={{ fontSize: 11, color: 'var(--peligro)' }}>Egresos Efectivo</div>
                 <strong className="numeros-tabulares" style={{ color: 'var(--peligro)' }}>{formatearMoneda(turnoActivo.turno.totalEgresosEfectivo)}</strong>
               </div>
-              <div style={{ padding: 10, background: 'var(--color-primario-suave)', borderRadius: 8 }}>
-                <div style={{ fontSize: 11, color: 'var(--color-primario)' }}>Efectivo Esperado</div>
-                <strong className="numeros-tabulares" style={{ color: 'var(--color-primario)', fontSize: 16 }}>
+              <div style={{ padding: 10, background: 'var(--fondo-sutil)', borderRadius: 8 }}>
+                <div style={{ fontSize: 11, color: 'var(--texto-secundario)' }}>Efectivo Esperado</div>
+                <strong className="numeros-tabulares" style={{ color: 'var(--texto-principal)', fontSize: 16 }}>
                   {formatearMoneda(turnoActivo.turno.montoFinalEsperado)}
                 </strong>
               </div>
             </div>
 
-            <h4 style={{ margin: '10px 0 6px', fontSize: 13.5 }}>Recaudación por Método de Pago</h4>
+            <h4 style={{ margin: '10px 0 6px', fontSize: 13.5 }}>Dinero recibido según forma de pago</h4>
             {turnoActivo.desgloseMetodos.length === 0 ? (
               <p style={{ fontSize: 12.5, color: 'var(--texto-tenue)', margin: 0 }}>Sin pagos registrados en este turno.</p>
             ) : (
@@ -156,9 +157,9 @@ export default function CajaTurnos() {
                 <table className="tabla-datos">
                   <thead>
                     <tr>
-                      <th>Método</th>
-                      <th>Operaciones</th>
-                      <th>Total Base</th>
+                      <th>Forma de pago</th>
+                      <th>Cant. cobros</th>
+                      <th>Total en Soles</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -178,7 +179,7 @@ export default function CajaTurnos() {
           <div className="tarjeta">
             <div className="tarjeta-encabezado">
               <h3 className="tarjeta-titulo" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                <PlusCircle size={17} /> Caja Chica (Ingresos / Egresos)
+                <PlusCircle size={17} /> Gastos e Ingresos de Caja
               </h3>
             </div>
             <form onSubmit={registrarCajaChica} style={{ marginBottom: 16 }}>
@@ -241,7 +242,7 @@ export default function CajaTurnos() {
 
       <div className="tarjeta">
         <div className="tarjeta-encabezado">
-          <h3 className="tarjeta-titulo">Historial de Turnos y Arqueos</h3>
+          <h3 className="tarjeta-titulo">Historial de Cierres de Caja</h3>
         </div>
         <div className="contenedor-tabla">
           <table className="tabla-datos">
@@ -279,14 +280,14 @@ export default function CajaTurnos() {
         </div>
       </div>
 
-      <ModalBase abierto={!!modalCierre} titulo="Cerrar Turno y Arqueo de Caja" alCerrar={() => setModalCierre(null)}>
+      <ModalBase abierto={!!modalCierre} titulo="Cerrar Caja y Contar Dinero" alCerrar={() => setModalCierre(null)}>
         {modalCierre && (
           <form onSubmit={cerrarTurno}>
             <div className="alerta-caja info">
-              Monto final esperado en efectivo: <strong>{formatearMoneda(modalCierre.esperado)}</strong>
+              Dinero que debería haber en caja: <strong>{formatearMoneda(modalCierre.esperado)}</strong>
             </div>
             <div className="campo-grupo">
-              <label className="campo-etiqueta">Efectivo Real Contado</label>
+              <label className="campo-etiqueta">Dinero contado en caja</label>
               <input
                 type="number"
                 step="0.01"
@@ -298,7 +299,7 @@ export default function CajaTurnos() {
               />
             </div>
             <div style={{ marginBottom: 12, fontSize: 13 }}>
-              Diferencia proyectada:{' '}
+              Diferencia:{' '}
               <strong style={{ color: Number(modalCierre.montoFinalReal) - modalCierre.esperado < 0 ? 'var(--peligro)' : 'var(--exito)' }}>
                 {formatearMoneda(Number(modalCierre.montoFinalReal || 0) - modalCierre.esperado)}
               </strong>

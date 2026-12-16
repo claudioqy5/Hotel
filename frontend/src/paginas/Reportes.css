@@ -1,0 +1,35 @@
+.filtro-fechas-encabezado {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.filtro-fechas-campo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.filtro-fechas-etiqueta {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--texto-secundario);
+  white-space: nowrap;
+}
+
+.filtro-fechas-entrada {
+  height: 32px;
+  padding: 4px 8px;
+  font-size: 12.5px;
+  border: 1px solid var(--borde-medio);
+  border-radius: var(--radio-sm);
+  background: var(--fondo-tarjeta);
+  color: var(--texto-principal);
+}
+
+.filtro-fechas-boton {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}

@@ -1,0 +1,7 @@
+.boleta-imprimible {
+  border: 1px dashed var(--borde-medio);
+  padding: 18px;
+  border-radius: var(--radio-sm);
+  background: #ffffff;
+  font-size: 12.5px;
+}

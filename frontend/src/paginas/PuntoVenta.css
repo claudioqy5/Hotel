@@ -1,0 +1,313 @@
+.pos-disposicion {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 18px;
+  align-items: start;
+}
+
+.pos-grilla-productos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.pos-tarjeta-producto {
+  background: var(--fondo-tarjeta);
+  border: 1px solid var(--borde-suave);
+  border-radius: var(--radio-md);
+  padding: 13px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: inherit;
+}
+
+.pos-foto-producto {
+  width: 100%;
+  height: 86px;
+  object-fit: contain;
+  border-radius: var(--radio-sm);
+  background: #ffffff;
+  padding: 4px;
+}
+
+.pos-tarjeta-producto:hover:not(:disabled) {
+  border-color: var(--borde-medio);
+  box-shadow: var(--sombra-sm);
+  transform: translateY(-1px);
+}
+
+.pos-tarjeta-producto:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pos-carrito {
+  position: sticky;
+  top: calc(var(--alto-encabezado) + 1.25rem);
+  height: calc(100vh - var(--alto-encabezado) - 2.75rem);
+  height: calc(100dvh - var(--alto-encabezado) - 2.75rem);
+  display: flex;
+  flex-direction: column;
+}
+
+.pos-carrito .tarjeta-encabezado {
+  flex-shrink: 0;
+  margin-bottom: 10px;
+  flex-wrap: nowrap;
+  gap: 10px;
+}
+
+.pos-carrito .tarjeta-titulo {
+  white-space: nowrap;
+}
+
+.campo-seleccion.pos-select-operacion {
+  width: auto;
+  flex: 0 1 auto;
+  min-width: 155px;
+  max-width: 58%;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  height: auto;
+  min-height: 32px;
+  line-height: 1.35;
+  color: var(--texto-principal);
+  background: var(--fondo-sutil);
+}
+
+.pos-cabecera-carrito {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--borde-suave);
+  margin-bottom: 8px;
+}
+
+.pos-segmento {
+  display: grid;
+  gap: 4px;
+  background: var(--fondo-sutil);
+  padding: 3px;
+  border-radius: var(--radio-sm);
+  border: 1px solid var(--borde-suave);
+}
+
+.pos-segmento.dos {
+  grid-template-columns: 1fr 1fr;
+}
+
+.pos-segmento.tres {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.pos-segmento-btn {
+  padding: 5px 8px;
+  border: none;
+  border-radius: calc(var(--radio-sm) - 2px);
+  background: transparent;
+  color: var(--texto-secundario);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pos-segmento-btn:hover {
+  color: var(--color-primario);
+}
+
+.pos-segmento.suave .pos-segmento-btn.activo {
+  background: var(--fondo-tarjeta);
+  color: var(--texto-principal);
+  box-shadow: var(--sombra-sm);
+}
+
+.pos-segmento.primario .pos-segmento-btn.activo {
+  background: var(--color-acento);
+  color: #ffffff;
+  box-shadow: var(--sombra-sm);
+}
+
+.pos-fila-compacta {
+  display: grid;
+  gap: 6px;
+}
+
+.pos-fila-compacta.cliente {
+  grid-template-columns: 0.85fr 1.15fr;
+}
+
+.pos-fila-compacta.habitacion {
+  grid-template-columns: 1.3fr 0.9fr;
+}
+
+.pos-fila-compacta.pago {
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+}
+
+.pos-fila-compacta .campo-entrada,
+.pos-fila-compacta .campo-seleccion {
+  padding: 5px 9px;
+  font-size: 12.5px;
+  height: auto;
+  min-height: 33px;
+  line-height: 1.35;
+}
+
+.pos-campo-prefijo {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 33px;
+  padding: 4px 8px;
+  border: 1px solid var(--borde-medio);
+  border-radius: var(--radio-sm);
+  background: #ffffff;
+}
+
+.pos-campo-prefijo:focus-within {
+  border-color: var(--texto-tenue);
+  box-shadow: 0 0 0 3px rgba(24, 24, 27, 0.08);
+}
+
+.pos-campo-prefijo span {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--texto-tenue);
+  white-space: nowrap;
+}
+
+.pos-campo-prefijo input {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  outline: none;
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--texto-principal);
+  background: transparent;
+}
+
+.pos-lista-carrito {
+  flex: 1 1 auto;
+  min-height: 5rem;
+  overflow-y: auto;
+  padding-right: 4px;
+  margin-bottom: 12px;
+}
+
+.pos-item-carrito {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--borde-suave);
+}
+
+.pos-carrito-vacio {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--texto-tenue);
+  gap: 8px;
+  padding: 1.5rem 1rem;
+}
+
+.pos-pie-carrito {
+  flex-shrink: 0;
+  margin-top: auto;
+  border-top: 2px solid var(--borde-suave);
+  padding-top: 10px;
+}
+
+.pos-resumen-totales {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.pos-fila-subtotal {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--texto-secundario);
+}
+
+.pos-fila-total {
+  display: flex;
+  justify-content: space-between;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--texto-principal);
+  padding-top: 4px;
+}
+
+.pos-bloque-vuelto {
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pos-caja-vuelto {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.pos-vuelto-resultado {
+  font-size: 13px;
+  color: var(--texto-secundario);
+  white-space: nowrap;
+}
+
+.pos-vuelto-ok {
+  color: var(--exito);
+}
+
+.pos-vuelto-falta {
+  color: var(--peligro);
+}
+
+.pos-vuelto-equivalencia {
+  font-size: 11.5px;
+  color: var(--texto-tenue);
+  text-align: right;
+}
+
+@media (max-width: 960px), (max-height: 680px) {
+  .pos-disposicion {
+    grid-template-columns: 1fr;
+  }
+
+  .pos-carrito {
+    position: static;
+    height: auto;
+  }
+
+  .pos-lista-carrito {
+    overflow-y: visible;
+  }
+
+  .pos-carrito-vacio {
+    height: auto;
+    padding: 1.5rem 0.5rem;
+  }
+}

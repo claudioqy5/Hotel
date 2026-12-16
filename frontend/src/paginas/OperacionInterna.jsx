@@ -6,6 +6,7 @@ import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import InsigniaEstado from '../componentes/InsigniaEstado';
 import ModalBase from '../componentes/ModalBase';
 import { formatearFechaHora } from '../utilidades/formato';
+import './OperacionInterna.css';
 
 export default function OperacionInterna() {
   const { usuario } = usarAutenticacion();
@@ -132,20 +133,20 @@ export default function OperacionInterna() {
     <div>
       <div className="barra-pestanas">
         <button type="button" className={`pestana ${pestana === 'mantenimiento' ? 'activa' : ''}`} onClick={() => setPestana('mantenimiento')}>
-          <Wrench size={14} style={{ marginRight: 6 }} /> Incidencias de Mantenimiento
+          <Wrench size={14} style={{ marginRight: 6 }} /> Fallas y Reparaciones
         </button>
         <button type="button" className={`pestana ${pestana === 'bitacora' ? 'activa' : ''}`} onClick={() => setPestana('bitacora')}>
-          <ClipboardList size={14} style={{ marginRight: 6 }} /> Bitácora entre Turnos
+          <ClipboardList size={14} style={{ marginRight: 6 }} /> Notas entre Turnos
         </button>
         <button type="button" className={`pestana ${pestana === 'objetos' ? 'activa' : ''}`} onClick={() => setPestana('objetos')}>
-          <PackageSearch size={14} style={{ marginRight: 6 }} /> Objetos Perdidos
+          <PackageSearch size={14} style={{ marginRight: 6 }} /> Objetos Olvidados
         </button>
       </div>
 
       {pestana === 'mantenimiento' && (
         <div className="tarjeta">
           <div className="tarjeta-encabezado">
-            <h3 className="tarjeta-titulo">Reportes de Averías y Mantenimiento</h3>
+            <h3 className="tarjeta-titulo">Fallas y Arreglos</h3>
             <button
               type="button"
               className="boton boton-primario"
@@ -157,7 +158,7 @@ export default function OperacionInterna() {
                 bloqueaHabitacion: false
               })}
             >
-              <Plus size={15} /> Reportar Avería
+              <Plus size={15} /> Reportar Falla
             </button>
           </div>
           <div className="contenedor-tabla">
@@ -224,13 +225,13 @@ export default function OperacionInterna() {
       {pestana === 'bitacora' && (
         <div className="tarjeta">
           <div className="tarjeta-encabezado">
-            <h3 className="tarjeta-titulo">Bitácora y Relevos entre Turnos</h3>
+            <h3 className="tarjeta-titulo">Notas y Avisos entre Turnos</h3>
             <button
               type="button"
               className="boton boton-primario"
               onClick={() => setModalBitacora({ habitacionId: '', mensaje: '', esPendiente: true })}
             >
-              <Plus size={15} /> Nuevo Aviso
+              <Plus size={15} /> Nueva Nota
             </button>
           </div>
           <div className="contenedor-tabla">
@@ -277,20 +278,20 @@ export default function OperacionInterna() {
       {pestana === 'objetos' && (
         <div className="tarjeta">
           <div className="tarjeta-encabezado">
-            <h3 className="tarjeta-titulo">Registro de Objetos Perdidos</h3>
+            <h3 className="tarjeta-titulo">Objetos Olvidados por Clientes</h3>
             <button
               type="button"
               className="boton boton-primario"
               onClick={() => setModalObjeto({ habitacionId: '', descripcion: '', lugarHallazgo: '' })}
             >
-              <Plus size={15} /> Registrar Hallazgo
+              <Plus size={15} /> Registrar Objeto
             </button>
           </div>
           <div className="contenedor-tabla">
             <table className="tabla-datos">
               <thead>
                 <tr>
-                  <th>Hallazgo</th>
+                  <th>Encontrado</th>
                   <th>Descripción</th>
                   <th>Lugar / Hab.</th>
                   <th>Reportó</th>
@@ -326,7 +327,7 @@ export default function OperacionInterna() {
         </div>
       )}
 
-      <ModalBase abierto={!!modalIncidencia} titulo="Reportar Incidencia de Mantenimiento" alCerrar={() => setModalIncidencia(null)}>
+      <ModalBase abierto={!!modalIncidencia} titulo="Reportar Falla o Arreglo" alCerrar={() => setModalIncidencia(null)}>
         {modalIncidencia && (
           <form onSubmit={crearIncidencia}>
             <div className="fila-formulario">
@@ -359,18 +360,18 @@ export default function OperacionInterna() {
             </div>
             <label style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 14, fontSize: 13 }}>
               <input type="checkbox" checked={modalIncidencia.bloqueaHabitacion} onChange={(e) => setModalIncidencia({ ...modalIncidencia, bloqueaHabitacion: e.target.checked })} />
-              Bloquear habitación en el rack hasta resolver la avería
+              Bloquear habitación para reservas hasta que se arregle
             </label>
-            <button type="submit" className="boton boton-primario">Registrar Incidencia</button>
+            <button type="submit" className="boton boton-primario">Guardar Reporte</button>
           </form>
         )}
       </ModalBase>
 
-      <ModalBase abierto={!!modalBitacora} titulo="Nuevo Aviso en Bitácora" alCerrar={() => setModalBitacora(null)}>
+      <ModalBase abierto={!!modalBitacora} titulo="Nueva Nota entre Turnos" alCerrar={() => setModalBitacora(null)}>
         {modalBitacora && (
           <form onSubmit={crearBitacora}>
             <div className="campo-grupo">
-              <label className="campo-etiqueta">Habitación Vinculada (Opcional)</label>
+              <label className="campo-etiqueta">Habitación (Opcional)</label>
               <select className="campo-seleccion" value={modalBitacora.habitacionId} onChange={(e) => setModalBitacora({ ...modalBitacora, habitacionId: e.target.value })}>
                 <option value="">Aviso General</option>
                 {habitaciones.map((h) => <option key={h.habitacionId} value={h.habitacionId}>Hab. {h.numero}</option>)}
@@ -384,12 +385,12 @@ export default function OperacionInterna() {
               <input type="checkbox" checked={modalBitacora.esPendiente} onChange={(e) => setModalBitacora({ ...modalBitacora, esPendiente: e.target.checked })} />
               Marcar como pendiente por resolver
             </label>
-            <button type="submit" className="boton boton-primario">Publicar en Bitácora</button>
+            <button type="submit" className="boton boton-primario">Guardar Nota</button>
           </form>
         )}
       </ModalBase>
 
-      <ModalBase abierto={!!modalObjeto} titulo="Registrar Objeto Perdido" alCerrar={() => setModalObjeto(null)}>
+      <ModalBase abierto={!!modalObjeto} titulo="Registrar Objeto Olvidado" alCerrar={() => setModalObjeto(null)}>
         {modalObjeto && (
           <form onSubmit={crearObjeto}>
             <div className="campo-grupo">
@@ -400,14 +401,14 @@ export default function OperacionInterna() {
               </select>
             </div>
             <div className="campo-grupo">
-              <label className="campo-etiqueta">Lugar exacto del hallazgo</label>
+              <label className="campo-etiqueta">Dónde se encontró</label>
               <input className="campo-entrada" value={modalObjeto.lugarHallazgo} onChange={(e) => setModalObjeto({ ...modalObjeto, lugarHallazgo: e.target.value })} />
             </div>
             <div className="campo-grupo">
               <label className="campo-etiqueta">Descripción del objeto</label>
               <textarea className="campo-area" rows={3} value={modalObjeto.descripcion} onChange={(e) => setModalObjeto({ ...modalObjeto, descripcion: e.target.value })} required />
             </div>
-            <button type="submit" className="boton boton-primario">Registrar Hallazgo</button>
+            <button type="submit" className="boton boton-primario">Guardar Objeto</button>
           </form>
         )}
       </ModalBase>

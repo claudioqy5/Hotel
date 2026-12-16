@@ -91,3 +91,52 @@ export function tieneAcceso(rol, ruta) {
   if (!permitidos) return true;
   return permitidos.includes(rol);
 }
+
+export function etiquetaTipoCuenta(tipo) {
+  const mapa = {
+    INDIVIDUAL: 'Por Habitación',
+    MAESTRO: 'Grupal Unificada',
+    VENTA_DIRECTA: 'Venta Directa'
+  };
+  return mapa[tipo] || tipo;
+}
+
+export function convertirImagenADataUrl(archivo, maximoLado = 480, calidad = 0.82) {
+  return new Promise((resolver, rechazar) => {
+    if (!archivo || !archivo.type.startsWith('image/')) {
+      rechazar(new Error('Seleccione un archivo de imagen válido (JPG, PNG o WebP).'));
+      return;
+    }
+    if (archivo.size > 8 * 1024 * 1024) {
+      rechazar(new Error('La imagen no debe superar los 8 MB.'));
+      return;
+    }
+
+    const urlTemporal = URL.createObjectURL(archivo);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(urlTemporal);
+      const escala = Math.min(1, maximoLado / Math.max(img.width, img.height));
+      const ancho = Math.max(1, Math.round(img.width * escala));
+      const alto = Math.max(1, Math.round(img.height * escala));
+
+      const lienzo = document.createElement('canvas');
+      lienzo.width = ancho;
+      lienzo.height = alto;
+      const ctx = lienzo.getContext('2d');
+      ctx.drawImage(img, 0, 0, ancho, alto);
+
+      const webp = lienzo.toDataURL('image/webp', calidad);
+      if (webp.startsWith('data:image/webp')) {
+        resolver(webp);
+      } else {
+        resolver(lienzo.toDataURL('image/jpeg', calidad));
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(urlTemporal);
+      rechazar(new Error('No se pudo procesar la imagen seleccionada.'));
+    };
+    img.src = urlTemporal;
+  });
+}

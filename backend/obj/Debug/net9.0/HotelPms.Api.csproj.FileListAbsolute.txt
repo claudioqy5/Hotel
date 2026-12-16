@@ -76,3 +76,12 @@ C:\Users\FMHURP\Desktop\PROYECTOS CFQY\TELO\backend\obj\Debug\net9.0\HotelPms.Ap
 C:\Users\FMHURP\Desktop\PROYECTOS CFQY\TELO\backend\obj\Debug\net9.0\HotelPms.Api.genruntimeconfig.cache
 C:\Users\FMHURP\Desktop\PROYECTOS CFQY\TELO\backend\obj\Debug\net9.0\ref\HotelPms.Api.dll
 C:\Users\FMHURP\Desktop\PROYECTOS CFQY\TELO\backend\bin\Debug\net9.0\appsettings.Development.json
+C:\Users\FMHURP\Desktop\PROYECTOS CFQY\TELO\backend\obj\Debug\net9.0\HotelPms.Api.sourcelink.json
+C:\Users\FMHURP\.gemini\antigravity\brain\161332aa-b5ee-4c90-9f6d-562a0f983fe3\scratch\check_api\appsettings.Development.json
+C:\Users\FMHURP\.gemini\antigravity\brain\161332aa-b5ee-4c90-9f6d-562a0f983fe3\scratch\check_api\appsettings.json
+C:\Users\FMHURP\.gemini\antigravity\brain\161332aa-b5ee-4c90-9f6d-562a0f983fe3\scratch\check_api\HotelPms.Api.staticwebassets.endpoints.json
+C:\Users\FMHURP\.gemini\antigravity\brain\161332aa-b5ee-4c90-9f6d-562a0f983fe3\scratch\check_api\HotelPms.Api.exe
+C:\Users\FMHURP\.gemini\antigravity\brain\161332aa-b5ee-4c90-9f6d-562a0f983fe3\scratch\check_api\HotelPms.Api.deps.json
+C:\Users\FMHURP\.gemini\antigravity\brain\161332aa-b5ee-4c90-9f6d-562a0f983fe3\scratch\check_api\HotelPms.Api.runtimeconfig.json
+C:\Users\FMHURP\.gemini\antigravity\brain\161332aa-b5ee-4c90-9f6d-562a0f983fe3\scratch\check_api\HotelPms.Api.dll
+C:\Users\FMHURP\.gemini\antigravity\brain\161332aa-b5ee-4c90-9f6d-562a0f983fe3\scratch\check_api\HotelPms.Api.pdb

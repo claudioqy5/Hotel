@@ -101,6 +101,8 @@ public class Producto
 
     public bool EsVendible { get; set; } = true;
 
+    public string? FotoUrl { get; set; }
+
     public bool Activo { get; set; } = true;
 }
 

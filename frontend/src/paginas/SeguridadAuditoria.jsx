@@ -5,6 +5,7 @@ import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import InsigniaEstado from '../componentes/InsigniaEstado';
 import ModalBase from '../componentes/ModalBase';
 import { formatearFechaHora } from '../utilidades/formato';
+import './SeguridadAuditoria.css';
 
 export default function SeguridadAuditoria() {
   const { exito, error } = usarNotificaciones();
@@ -72,7 +73,7 @@ export default function SeguridadAuditoria() {
           Usuarios y Roles
         </button>
         <button type="button" className={`pestana ${pestana === 'auditoria' ? 'activa' : ''}`} onClick={() => setPestana('auditoria')}>
-          Logs de Auditoría
+          Historial de Cambios (Auditoría)
         </button>
       </div>
 
@@ -144,22 +145,25 @@ export default function SeguridadAuditoria() {
           <div className="barra-filtros">
             <select className="campo-seleccion" style={{ width: 170 }} value={filtroAccion} onChange={(e) => setFiltroAccion(e.target.value)}>
               <option value="">Todas las acciones</option>
-              <option value="INSERT">INSERT</option>
-              <option value="UPDATE">UPDATE</option>
-              <option value="ANULACION">ANULACION</option>
-              <option value="DESCUENTO">DESCUENTO</option>
-              <option value="AJUSTE">AJUSTE</option>
-              <option value="MERMA">MERMA</option>
-              <option value="CORTESIA">CORTESIA</option>
+              <option value="INSERT">Creación</option>
+              <option value="UPDATE">Modificación</option>
+              <option value="DELETE">Eliminación</option>
+              <option value="ANULACION">Anulación</option>
+              <option value="DESCUENTO">Descuento</option>
+              <option value="AJUSTE">Ajuste de Stock</option>
+              <option value="MERMA">Merma</option>
+              <option value="CORTESIA">Cortesía</option>
             </select>
             <select className="campo-seleccion" style={{ width: 190 }} value={filtroTabla} onChange={(e) => setFiltroTabla(e.target.value)}>
-              <option value="">Todas las tablas</option>
+              <option value="">Todas las secciones</option>
               <option value="Pagos">Pagos</option>
               <option value="Comprobantes">Comprobantes</option>
-              <option value="FolioCargos">FolioCargos</option>
-              <option value="KardexInventario">KardexInventario</option>
-              <option value="ReservaHabitaciones">ReservaHabitaciones</option>
+              <option value="FolioCargos">Cargos en Cuentas</option>
+              <option value="KardexInventario">Movimientos de Stock</option>
+              <option value="ReservaHabitaciones">Habitaciones en Reserva</option>
               <option value="Tarifas">Tarifas</option>
+              <option value="Habitaciones">Habitaciones</option>
+              <option value="TiposHabitacion">Tipos de Habitación</option>
               <option value="Productos">Productos</option>
               <option value="Usuarios">Usuarios</option>
             </select>
@@ -171,8 +175,8 @@ export default function SeguridadAuditoria() {
                 <tr>
                   <th>Fecha / Hora</th>
                   <th>Usuario</th>
-                  <th>Tabla</th>
-                  <th>Reg. ID</th>
+                  <th>Sección</th>
+                  <th>Registro</th>
                   <th>Acción</th>
                   <th>Detalle</th>
                 </tr>
@@ -210,7 +214,7 @@ export default function SeguridadAuditoria() {
             {!modalUsuario.usuarioId && (
               <div className="fila-formulario">
                 <div className="campo-grupo">
-                  <label className="campo-etiqueta">Username</label>
+                  <label className="campo-etiqueta">Usuario</label>
                   <input className="campo-entrada" value={modalUsuario.username} onChange={(e) => setModalUsuario({ ...modalUsuario, username: e.target.value })} required />
                 </div>
                 <div className="campo-grupo">

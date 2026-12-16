@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Menu, Wallet } from 'lucide-react';
 import { api } from '../servicios/clienteApi';
 import { usarAutenticacion } from '../contextos/ContextoAutenticacion';
+import './Encabezado.css';
 
 export default function Encabezado({ titulo, alAlternarMenu }) {
   const { usuario } = usarAutenticacion();
@@ -37,6 +38,7 @@ export default function Encabezado({ titulo, alAlternarMenu }) {
       </div>
 
       <div className="encabezado-derecha">
+        <div id="encabezado-acciones" className="encabezado-acciones" />
         {puedeVerCaja && (
           <Link
             to="/caja"

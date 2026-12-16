@@ -1,6 +1,7 @@
 import React from 'react';
+import './TarjetaMetrica.css';
 
-export default function TarjetaMetrica({ etiqueta, valor, detalle, icono: Icono, colorFondo = '#eef2f8', colorIcono = '#1b2a4a' }) {
+export default function TarjetaMetrica({ etiqueta, valor, detalle, icono: Icono, colorFondo = 'var(--fondo-sutil)', colorIcono = 'var(--texto-secundario)' }) {
   return (
     <div className="tarjeta-metrica">
       <div>

@@ -205,8 +205,13 @@ CREATE TABLE Productos (
     StockActual INT NOT NULL DEFAULT 0,
     StockMinimo INT NOT NULL DEFAULT 5,
     EsVendible BIT NOT NULL DEFAULT 1, -- 1 = POS/Minibar, 0 = Insumo interno
+    FotoUrl NVARCHAR(MAX) NULL,
     Activo BIT NOT NULL DEFAULT 1
 );
+GO
+
+IF COL_LENGTH('dbo.Productos', 'FotoUrl') IS NULL
+    ALTER TABLE dbo.Productos ADD FotoUrl NVARCHAR(MAX) NULL;
 GO
 
 -- Unifica cuenta de habitación (INDIVIDUAL), cuenta grupal (MAESTRO) y venta rápida POS (VENTA_DIRECTA)

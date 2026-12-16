@@ -3,6 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { LogIn } from 'lucide-react';
 import { usarAutenticacion } from '../contextos/ContextoAutenticacion';
 import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
+import fondoLogin from '../recursos/fondologin.jpeg';
+import logoHotel from '../recursos/logonavegador.jpg';
+import './InicioSesion.css';
 
 export default function InicioSesion() {
   const [username, setUsername] = useState('');
@@ -32,11 +35,18 @@ export default function InicioSesion() {
 
   return (
     <div className="pantalla-login">
+      <div
+        className="pantalla-login-imagen"
+        style={{ backgroundImage: `url(${fondoLogin})` }}
+        aria-hidden="true"
+      />
+      <div className="pantalla-login-velo" aria-hidden="true" />
+
       <div className="tarjeta-login">
         <div className="login-cabecera">
-          <div className="login-emblema">HP</div>
-          <h2 style={{ margin: '0 0 4px', color: 'var(--color-primario)' }}>HotelPMS</h2>
-          <p style={{ margin: 0, color: 'var(--texto-tenue)', fontSize: 13 }}>
+          <img src={logoHotel} alt="Gran Hotel Imperial" className="login-emblema-imagen" />
+          <h2 style={{ margin: '0 0 4px', color: 'var(--texto-principal)' }}>Gran Hotel Imperial</h2>
+          <p style={{ margin: 0, color: 'var(--texto-secundario)', fontSize: 13 }}>
             Sistema Integral de Gestión Hotelera
           </p>
         </div>
@@ -90,7 +100,7 @@ export default function InicioSesion() {
               Recepcionista
             </button>
             <button type="button" className="boton boton-secundario boton-pequeno" onClick={() => rellenarAcceso('limpieza', 'Limpieza123!')}>
-              Housekeeping
+              Limpieza
             </button>
             <button type="button" className="boton boton-secundario boton-pequeno" onClick={() => rellenarAcceso('mantenimiento', 'Mantenimiento123!')}>
               Mantenimiento

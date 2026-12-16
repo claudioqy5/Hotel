@@ -1,0 +1,104 @@
+.pantalla-login {
+  position: relative;
+  min-height: 100vh;
+  overflow: hidden;
+  background: #14161a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.pantalla-login-imagen {
+  position: absolute;
+  inset: -4%;
+  background-size: cover;
+  background-position: center;
+  filter: brightness(0.84) saturate(1.06);
+  transform: scale(1);
+  animation: loginZoomSuave 24s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.pantalla-login-velo {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at center, rgba(16, 18, 24, 0.28) 0%, rgba(12, 14, 20, 0.72) 100%),
+    linear-gradient(180deg, rgba(16, 18, 24, 0.25) 0%, rgba(16, 18, 24, 0.55) 100%);  
+}
+
+.tarjeta-login {
+  position: relative;
+  z-index: 2;
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  width: 100%;
+  max-width: 410px;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  border-radius: var(--radio-lg);
+  padding: 32px 28px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.18) inset;
+  animation: tarjetaLoginEntrada 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tarjeta-login .campo-entrada {
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.login-cabecera {
+  text-align: center;
+  margin-bottom: 24px;
+}
+
+.login-emblema {
+  width: 52px;
+  height: 52px;
+  border-radius: 13px;
+  background: var(--color-primario);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  font-weight: 800;
+  margin-bottom: 10px;
+}
+
+.login-emblema-imagen {
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+  object-fit: cover;
+  display: inline-block;
+  margin-bottom: 10px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+}
+
+@keyframes loginZoomSuave {
+  from {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.08) translate3d(-1%, -1%, 0);
+  }
+}
+
+@keyframes tarjetaLoginEntrada {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pantalla-login-imagen,
+  .tarjeta-login {
+    animation: none;
+  }
+}

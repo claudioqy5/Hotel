@@ -49,6 +49,7 @@ public class ProductosControlador : ControllerBase
             StockActual = solicitud.StockActual,
             StockMinimo = solicitud.StockMinimo,
             EsVendible = solicitud.EsVendible,
+            FotoUrl = string.IsNullOrWhiteSpace(solicitud.FotoUrl) ? null : solicitud.FotoUrl.Trim(),
             Activo = solicitud.Activo
         };
 
@@ -89,6 +90,7 @@ public class ProductosControlador : ControllerBase
         producto.PrecioVenta = solicitud.PrecioVenta;
         producto.StockMinimo = solicitud.StockMinimo;
         producto.EsVendible = solicitud.EsVendible;
+        producto.FotoUrl = string.IsNullOrWhiteSpace(solicitud.FotoUrl) ? null : solicitud.FotoUrl.Trim();
         producto.Activo = solicitud.Activo;
 
         await _contexto.SaveChangesAsync();
@@ -104,6 +106,61 @@ public class ProductosControlador : ControllerBase
         }
 
         return Ok(producto);
+    }
+
+    [HttpPatch("{id:int}/estado")]
+    [Authorize(Roles = "ADMINISTRADOR")]
+    public async Task<IActionResult> CambiarEstado(int id, [FromBody] SolicitudEstadoProducto solicitud)
+    {
+        var producto = await _contexto.Productos.FirstOrDefaultAsync(p => p.ProductoId == id);
+        if (producto == null) return NotFound(new { mensaje = "Producto no encontrado." });
+
+        producto.Activo = solicitud.Activo;
+        await _contexto.SaveChangesAsync();
+
+        await _auditoria.RegistrarAsync(
+            User.ObtenerUsuarioId(),
+            "Productos",
+            producto.ProductoId.ToString(),
+            "UPDATE",
+            $"Producto '{producto.Nombre}' {(producto.Activo ? "activado" : "desactivado")}");
+
+        return Ok(producto);
+    }
+
+    [HttpDelete("{id:int}")]
+    [Authorize(Roles = "ADMINISTRADOR")]
+    public async Task<IActionResult> Eliminar(int id)
+    {
+        var producto = await _contexto.Productos.FirstOrDefaultAsync(p => p.ProductoId == id);
+        if (producto == null) return NotFound(new { mensaje = "Producto no encontrado." });
+
+        var tieneCargos = await _contexto.FolioCargos.AnyAsync(c => c.ProductoId == id);
+        if (tieneCargos)
+            return BadRequest(new { mensaje = "No se puede eliminar porque tiene ventas o cargos en cuentas asociados. Puedes desactivarlo." });
+
+        var movimientos = await _contexto.KardexInventario
+            .Where(k => k.ProductoId == id)
+            .ToListAsync();
+
+        var tieneHistorialReal = movimientos.Any(m => m.Motivo != "Stock inicial de catálogo") || movimientos.Count > 1;
+        if (tieneHistorialReal)
+            return BadRequest(new { mensaje = "No se puede eliminar porque tiene historial de movimientos en Kardex. Puedes desactivarlo." });
+
+        if (movimientos.Count > 0)
+            _contexto.KardexInventario.RemoveRange(movimientos);
+
+        _contexto.Productos.Remove(producto);
+        await _contexto.SaveChangesAsync();
+
+        await _auditoria.RegistrarAsync(
+            User.ObtenerUsuarioId(),
+            "Productos",
+            id.ToString(),
+            "DELETE",
+            $"Eliminación de producto '{producto.Nombre}'");
+
+        return Ok(new { mensaje = "Producto eliminado." });
     }
 }
 

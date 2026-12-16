@@ -11,8 +11,11 @@ public record SolicitudProducto(
     int StockActual,
     int StockMinimo,
     bool EsVendible = true,
-    bool Activo = true
+    bool Activo = true,
+    string? FotoUrl = null
 );
+
+public record SolicitudEstadoProducto(bool Activo);
 
 public record SolicitudMovimientoInventario(
     int ProductoId,

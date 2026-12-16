@@ -1,0 +1,19 @@
+.insignia {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.insignia-exito { background: var(--exito-fondo); color: var(--exito); }
+.insignia-advertencia { background: var(--advertencia-fondo); color: var(--advertencia); }
+.insignia-peligro { background: var(--peligro-fondo); color: var(--peligro); }
+.insignia-info { background: var(--info-fondo); color: var(--info); }
+.insignia-morado { background: var(--morado-fondo); color: var(--morado); }
+.insignia-naranja { background: var(--naranja-fondo); color: var(--naranja); }
+.insignia-neutro { background: #e2e8f0; color: #334155; }

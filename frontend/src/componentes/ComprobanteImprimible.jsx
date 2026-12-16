@@ -2,6 +2,7 @@ import React from 'react';
 import { Printer } from 'lucide-react';
 import ModalBase from './ModalBase';
 import { formatearFechaHora, formatearMoneda } from '../utilidades/formato';
+import './ComprobanteImprimible.css';
 
 export default function ComprobanteImprimible({ comprobante, alCerrar }) {
   if (!comprobante) return null;
@@ -27,7 +28,9 @@ export default function ComprobanteImprimible({ comprobante, alCerrar }) {
           <div style={{ fontSize: 16, fontWeight: 800 }}>GRAN HOTEL IMPERIAL</div>
           <div style={{ color: '#475569' }}>Sistema de Gestión Hotelera PMS</div>
           <div style={{ marginTop: 8, fontWeight: 700, fontSize: 14 }}>
-            {comprobante.tipoComprobante} ELECTRÓNICA
+            {comprobante.tipoComprobante === 'TICKET'
+              ? 'NOTA DE VENTA'
+              : `${comprobante.tipoComprobante} ELECTRÓNICA`}
           </div>
           <div style={{ fontWeight: 700 }}>
             {comprobante.serie}-{String(comprobante.numero).padStart(6, '0')}
@@ -40,7 +43,7 @@ export default function ComprobanteImprimible({ comprobante, alCerrar }) {
           <div><strong>Fecha Emisión:</strong> {formatearFechaHora(comprobante.fechaEmision)}</div>
           <div><strong>Cliente:</strong> {comprobante.nombreCliente}</div>
           <div><strong>Documento / RUC:</strong> {comprobante.documentoCliente}</div>
-          <div><strong>Folio Ref.:</strong> #{comprobante.folioId}</div>
+          <div><strong>Cuenta Ref.:</strong> #{comprobante.folioId}</div>
           <div><strong>Estado:</strong> {comprobante.estado}</div>
         </div>
 

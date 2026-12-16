@@ -1,22 +1,29 @@
 :root {
-  /* Paleta hotelera sobria y elegante */
-  --color-primario: #1b2a4a;
-  --color-primario-oscuro: #111c33;
-  --color-primario-suave: #eef2f8;
-  --color-acento: #c89b3c;
-  --color-acento-suave: #fbf6ea;
+  /* Paleta sobria y neutra con un único acento discreto */
+  --color-primario: #de5d65;
+  --color-primario-oscuro: #c94c54;
+  --color-primario-suave: #fdf2f3;
+  --color-rosa: #f2a7ac;
+  --color-durazno: #fcd6b5;
+  --color-durazno-suave: #fff8f1;
+  --color-acento: #27272a;
+  --color-acento-oscuro: #18181b;
+  --color-acento-suave: #f4f4f5;
 
-  --fondo-app: #f4f6f9;
+  --color-barra: #ffffff;
+  --color-barra-oscuro: #f4f4f5;
+
+  --fondo-app: #f6f6f7;
   --fondo-tarjeta: #ffffff;
-  --fondo-sutil: #f8fafc;
-  --borde-suave: #e2e8f0;
-  --borde-medio: #cbd5e1;
+  --fondo-sutil: #f4f4f5;
+  --borde-suave: #e4e4e7;
+  --borde-medio: #d4d4d8;
 
-  --texto-principal: #0f172a;
-  --texto-secundario: #475569;
-  --texto-tenue: #64748b;
+  --texto-principal: #18181b;
+  --texto-secundario: #52525b;
+  --texto-tenue: #71717a;
 
-  /* Estados semánticos */
+  /* Estados semánticos (aceptado verde / rechazado rojo) */
   --exito: #15803d;
   --exito-fondo: #dcfce7;
   --advertencia: #b45309;
@@ -40,5 +47,5 @@
 
   --ancho-barra: 252px;
   --alto-encabezado: 62px;
-  --fuente-base: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --fuente-base: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }

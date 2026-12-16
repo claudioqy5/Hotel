@@ -179,6 +179,7 @@ CREATE TABLE Productos (
     StockActual INT NOT NULL DEFAULT 0,
     StockMinimo INT NOT NULL DEFAULT 5,
     EsVendible BIT NOT NULL DEFAULT 1, -- 1 = POS/Minibar, 0 = Insumo interno
+    FotoUrl NVARCHAR(MAX) NULL,
     Activo BIT NOT NULL DEFAULT 1
 );
 

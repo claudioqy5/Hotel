@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Edit2, ArrowUpDown } from 'lucide-react';
+import { Plus, Edit2, ArrowUpDown, Image as ImageIcon, Upload, X, Trash2, Power } from 'lucide-react';
 import { api } from '../servicios/clienteApi';
 import { usarAutenticacion } from '../contextos/ContextoAutenticacion';
 import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import ModalBase from '../componentes/ModalBase';
 import InsigniaEstado from '../componentes/InsigniaEstado';
-import { formatearFechaHora, formatearMoneda } from '../utilidades/formato';
+import { convertirImagenADataUrl, formatearFechaHora, formatearMoneda } from '../utilidades/formato';
+import './Inventario.css';
 
 export default function Inventario() {
   const { usuario } = usarAutenticacion();
@@ -55,6 +56,40 @@ export default function Inventario() {
     }
   };
 
+  const manejarFotoProducto = async (e) => {
+    const archivo = e.target.files?.[0];
+    e.target.value = '';
+    if (!archivo) return;
+    try {
+      const dataUrl = await convertirImagenADataUrl(archivo);
+      setModalProducto((prev) => ({ ...prev, fotoUrl: dataUrl }));
+    } catch (err) {
+      error(err.message);
+    }
+  };
+
+  const alternarEstadoProducto = async (producto) => {
+    const nuevoEstado = !producto.activo;
+    try {
+      await api.parcial(`/productos/${producto.productoId}/estado`, { activo: nuevoEstado });
+      exito(nuevoEstado ? 'Producto activado.' : 'Producto desactivado.');
+      cargar();
+    } catch (err) {
+      error(err.message);
+    }
+  };
+
+  const eliminarProducto = async (producto) => {
+    if (!window.confirm(`¿Eliminar el producto "${producto.nombre}"? Si ya tuvo movimientos, puedes desactivarlo.`)) return;
+    try {
+      await api.eliminar(`/productos/${producto.productoId}`);
+      exito('Producto eliminado.');
+      cargar();
+    } catch (err) {
+      error(err.message);
+    }
+  };
+
   const guardarMovimiento = async (e) => {
     e.preventDefault();
     try {
@@ -64,7 +99,7 @@ export default function Inventario() {
         cantidad: Number(modalMovimiento.cantidad),
         motivo: modalMovimiento.motivo
       });
-      exito('Movimiento registrado en el Kardex.');
+      exito('Movimiento de inventario registrado.');
       setModalMovimiento(null);
       cargar();
     } catch (err) {
@@ -77,10 +112,10 @@ export default function Inventario() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
         <div className="barra-pestanas" style={{ marginBottom: 0 }}>
           <button type="button" className={`pestana ${pestana === 'productos' ? 'activa' : ''}`} onClick={() => setPestana('productos')}>
-            Productos e Insumos
+            Productos y Artículos
           </button>
           <button type="button" className={`pestana ${pestana === 'kardex' ? 'activa' : ''}`} onClick={() => setPestana('kardex')}>
-            Kardex de Movimientos
+            Entradas y Salidas
           </button>
         </div>
 
@@ -110,6 +145,7 @@ export default function Inventario() {
                 stockActual: 0,
                 stockMinimo: 5,
                 esVendible: true,
+                fotoUrl: '',
                 activo: true
               })}
             >
@@ -140,18 +176,34 @@ export default function Inventario() {
                   <th>P. Venta</th>
                   <th>Stock</th>
                   <th>Mínimo</th>
-                  <th></th>
+                  <th>Estado</th>
+                  <th>{esAdmin ? 'Acciones' : ''}</th>
                 </tr>
               </thead>
               <tbody>
                 {productos.map((p) => (
-                  <tr key={p.productoId}>
+                  <tr key={p.productoId} style={{ opacity: p.activo ? 1 : 0.58 }}>
                     <td>{p.categoria}</td>
-                    <td><strong>{p.nombre}</strong></td>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        {p.fotoUrl ? (
+                          <img
+                            src={p.fotoUrl}
+                            alt={p.nombre}
+                            style={{ width: 36, height: 36, borderRadius: 6, objectFit: 'contain', background: '#ffffff', border: '1px solid var(--borde-suave)', flexShrink: 0 }}
+                          />
+                        ) : (
+                          <div style={{ width: 36, height: 36, borderRadius: 6, background: 'var(--fondo-sutil)', border: '1px solid var(--borde-suave)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--texto-tenue)', flexShrink: 0 }}>
+                            <ImageIcon size={15} />
+                          </div>
+                        )}
+                        <strong>{p.nombre}</strong>
+                      </div>
+                    </td>
                     <td>{p.codigoBarras || '-'}</td>
                     <td>
                       <span className={`insignia ${p.esVendible ? 'insignia-info' : 'insignia-neutro'}`}>
-                        {p.esVendible ? 'Vendible POS' : 'Insumo Interno'}
+                        {p.esVendible ? 'Para Venta' : 'Uso del Hotel'}
                       </span>
                     </td>
                     <td className="numeros-tabulares">{formatearMoneda(p.costoCompra)}</td>
@@ -163,10 +215,38 @@ export default function Inventario() {
                     </td>
                     <td>{p.stockMinimo}</td>
                     <td>
+                      <span className={`insignia ${p.activo ? 'insignia-exito' : 'insignia-neutro'}`}>
+                        {p.activo ? 'ACTIVO' : 'INACTIVO'}
+                      </span>
+                    </td>
+                    <td>
                       {esAdmin && (
-                        <button type="button" className="boton boton-secundario boton-pequeno" onClick={() => setModalProducto({ ...p })}>
-                          <Edit2 size={13} />
-                        </button>
+                        <div style={{ display: 'flex', gap: 5 }}>
+                          <button
+                            type="button"
+                            className="boton boton-secundario boton-pequeno"
+                            title="Editar producto"
+                            onClick={() => setModalProducto({ ...p })}
+                          >
+                            <Edit2 size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className={`boton boton-pequeno ${p.activo ? 'boton-secundario' : 'boton-exito'}`}
+                            title={p.activo ? 'Desactivar producto' : 'Activar producto'}
+                            onClick={() => alternarEstadoProducto(p)}
+                          >
+                            <Power size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="boton boton-peligro boton-pequeno"
+                            title="Eliminar producto"
+                            onClick={() => eliminarProducto(p)}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -231,6 +311,51 @@ export default function Inventario() {
               <label className="campo-etiqueta">Nombre</label>
               <input className="campo-entrada" value={modalProducto.nombre} onChange={(e) => setModalProducto({ ...modalProducto, nombre: e.target.value })} required />
             </div>
+            <div className="campo-grupo">
+              <label className="campo-etiqueta">Foto del Producto (Opcional)</label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                {modalProducto.fotoUrl ? (
+                  <img
+                    src={modalProducto.fotoUrl}
+                    alt="Vista previa"
+                    style={{ width: 64, height: 64, borderRadius: 8, objectFit: 'contain', background: '#ffffff', border: '1px solid var(--borde-medio)', flexShrink: 0 }}
+                  />
+                ) : (
+                  <div style={{ width: 64, height: 64, borderRadius: 8, background: 'var(--fondo-sutil)', border: '1px dashed var(--borde-medio)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--texto-tenue)', flexShrink: 0 }}>
+                    <ImageIcon size={22} />
+                  </div>
+                )}
+                <div style={{ flex: 1, minWidth: 180, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <label className="boton boton-secundario boton-pequeno" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <Upload size={13} /> Subir imagen
+                      <input type="file" accept="image/*" style={{ display: 'none' }} onChange={manejarFotoProducto} />
+                    </label>
+                    {modalProducto.fotoUrl && (
+                      <button
+                        type="button"
+                        className="boton boton-secundario boton-pequeno"
+                        onClick={() => setModalProducto({ ...modalProducto, fotoUrl: '' })}
+                      >
+                        <X size={13} /> Quitar
+                      </button>
+                    )}
+                    {modalProducto.fotoUrl?.startsWith('data:') && (
+                      <span style={{ fontSize: 11.5, color: 'var(--exito)', fontWeight: 600 }}>
+                        Imagen lista para guardar
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    className="campo-entrada"
+                    style={{ padding: '6px 9px', fontSize: 12.5 }}
+                    placeholder="O pegar URL de imagen (https://...)"
+                    value={modalProducto.fotoUrl?.startsWith('data:') ? '' : (modalProducto.fotoUrl || '')}
+                    onChange={(e) => setModalProducto({ ...modalProducto, fotoUrl: e.target.value })}
+                  />
+                </div>
+              </div>
+            </div>
             <div className="fila-formulario">
               <div className="campo-grupo">
                 <label className="campo-etiqueta">Costo Compra</label>
@@ -257,6 +382,12 @@ export default function Inventario() {
               <input type="checkbox" checked={modalProducto.esVendible} onChange={(e) => setModalProducto({ ...modalProducto, esVendible: e.target.checked })} />
               Es vendible en Punto de Venta / Minibar (desmarcar para insumos internos)
             </label>
+            {modalProducto.productoId && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 14, fontSize: 13 }}>
+                <input type="checkbox" checked={modalProducto.activo} onChange={(e) => setModalProducto({ ...modalProducto, activo: e.target.checked })} />
+                Producto activo en catálogo
+              </label>
+            )}
             <button type="submit" className="boton boton-primario">Guardar Producto</button>
           </form>
         )}
@@ -268,7 +399,7 @@ export default function Inventario() {
             <div className="campo-grupo">
               <label className="campo-etiqueta">Producto / Insumo</label>
               <select className="campo-seleccion" value={modalMovimiento.productoId} onChange={(e) => setModalMovimiento({ ...modalMovimiento, productoId: e.target.value })}>
-                {productos.map((p) => (
+                {productos.filter((p) => p.activo).map((p) => (
                   <option key={p.productoId} value={p.productoId}>
                     {p.nombre} (Stock actual: {p.stockActual})
                   </option>
@@ -298,10 +429,10 @@ export default function Inventario() {
               </div>
             </div>
             <div className="campo-grupo">
-              <label className="campo-etiqueta">Motivo / Documento Referencia</label>
+              <label className="campo-etiqueta">Motivo o número de boleta</label>
               <input className="campo-entrada" value={modalMovimiento.motivo} onChange={(e) => setModalMovimiento({ ...modalMovimiento, motivo: e.target.value })} required />
             </div>
-            <button type="submit" className="boton boton-primario">Registrar en Kardex</button>
+            <button type="submit" className="boton boton-primario">Guardar Movimiento</button>
           </form>
         )}
       </ModalBase>

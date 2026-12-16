@@ -6,7 +6,8 @@ import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import InsigniaEstado from '../componentes/InsigniaEstado';
 import ModalBase from '../componentes/ModalBase';
 import ComprobanteImprimible from '../componentes/ComprobanteImprimible';
-import { formatearFechaHora, formatearMoneda } from '../utilidades/formato';
+import { etiquetaTipoCuenta, formatearFechaHora, formatearMoneda } from '../utilidades/formato';
+import './FoliosFacturacion.css';
 
 export default function FoliosFacturacion() {
   const [parametros] = useSearchParams();
@@ -61,7 +62,7 @@ export default function FoliosFacturacion() {
         precioUnitario: Number(modalCargo.precioUnitario),
         descuento: Number(modalCargo.descuento || 0)
       });
-      exito('Cargo agregado al folio.');
+      exito('Cargo agregado a la cuenta.');
       setModalCargo(null);
       await cargarDetalle(detalle.folioId);
       cargarFolios();
@@ -142,7 +143,7 @@ export default function FoliosFacturacion() {
   const cerrarFolio = async () => {
     try {
       await api.enviar(`/folios/${detalle.folioId}/cerrar`, {});
-      exito('Folio cerrado.');
+      exito('Cuenta cerrada.');
       await cargarDetalle(detalle.folioId);
       cargarFolios();
     } catch (err) {
@@ -154,7 +155,7 @@ export default function FoliosFacturacion() {
     <div className="grilla-2" style={{ alignItems: 'start' }}>
       <div className="tarjeta">
         <div className="tarjeta-encabezado">
-          <h3 className="tarjeta-titulo">Folios y Cuentas</h3>
+          <h3 className="tarjeta-titulo">Cuentas de Clientes y Ventas</h3>
           <select className="campo-seleccion" style={{ width: 150 }} value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)}>
             <option value="">Todos</option>
             <option value="ABIERTO">ABIERTOS</option>
@@ -167,7 +168,7 @@ export default function FoliosFacturacion() {
           <table className="tabla-datos">
             <thead>
               <tr>
-                <th>Folio</th>
+                <th>Cuenta</th>
                 <th>Tipo / Ref.</th>
                 <th>Huésped</th>
                 <th>Total</th>
@@ -182,12 +183,12 @@ export default function FoliosFacturacion() {
                   onClick={() => cargarDetalle(f.folioId)}
                   style={{
                     cursor: 'pointer',
-                    background: detalle?.folioId === f.folioId ? 'var(--color-primario-suave)' : undefined
+                    background: detalle?.folioId === f.folioId ? 'var(--fondo-sutil)' : undefined
                   }}
                 >
                   <td><strong>#{f.folioId}</strong></td>
                   <td>
-                    <div style={{ fontWeight: 600 }}>{f.tipoFolio}</div>
+                    <div style={{ fontWeight: 600 }}>{etiquetaTipoCuenta(f.tipoFolio)}</div>
                     <div style={{ fontSize: 11.5, color: 'var(--texto-tenue)' }}>
                       {f.habitacionNumero ? `Hab. ${f.habitacionNumero}` : (f.codigoReserva || 'POS')}
                     </div>
@@ -207,13 +208,13 @@ export default function FoliosFacturacion() {
 
       <div className="tarjeta">
         {!detalle ? (
-          <p style={{ color: 'var(--texto-tenue)', margin: 0 }}>Seleccione un folio de la lista para gestionar cargos, pagos y comprobantes.</p>
+          <p style={{ color: 'var(--texto-tenue)', margin: 0 }}>Seleccione una cuenta de la lista para gestionar consumos, pagos y comprobantes.</p>
         ) : (
           <div>
             <div className="tarjeta-encabezado">
               <div>
                 <h3 className="tarjeta-titulo">
-                  Folio #{detalle.folioId} · {detalle.tipoFolio}
+                  Cuenta #{detalle.folioId} · {etiquetaTipoCuenta(detalle.tipoFolio)}
                 </h3>
                 <div style={{ fontSize: 12.5, color: 'var(--texto-tenue)' }}>
                   {detalle.huesped?.nombreCompleto || 'Cliente Varios'}
@@ -278,7 +279,7 @@ export default function FoliosFacturacion() {
                 </button>
                 {detalle.saldoPendiente <= 0.01 && (
                   <button type="button" className="boton boton-exito boton-pequeno" onClick={cerrarFolio}>
-                    <Lock size={14} /> Cerrar Folio
+                    <Lock size={14} /> Cerrar Cuenta
                   </button>
                 )}
               </div>
@@ -333,14 +334,14 @@ export default function FoliosFacturacion() {
               </table>
             </div>
 
-            <h4 style={{ margin: '10px 0 6px', fontSize: 13.5 }}>Pagos (Mixtos / Multimoneda)</h4>
+            <h4 style={{ margin: '10px 0 6px', fontSize: 13.5 }}>Pagos y Adelantos</h4>
             <div className="contenedor-tabla" style={{ marginBottom: 14 }}>
               <table className="tabla-datos">
                 <thead>
                   <tr>
-                    <th>Método</th>
+                    <th>Forma de pago</th>
                     <th>Moneda</th>
-                    <th>Monto Base</th>
+                    <th>Total en Soles</th>
                     <th>Referencia</th>
                     <th>Fecha</th>
                     <th></th>
@@ -423,13 +424,13 @@ export default function FoliosFacturacion() {
       </div>
 
       {/* Modales */}
-      <ModalBase abierto={!!modalCargo} titulo="Agregar Cargo al Folio" alCerrar={() => setModalCargo(null)}>
+      <ModalBase abierto={!!modalCargo} titulo="Agregar Consumo o Cargo" alCerrar={() => setModalCargo(null)}>
         {modalCargo && (
           <form onSubmit={agregarCargo}>
             <div className="campo-grupo">
               <label className="campo-etiqueta">Tipo de Cargo</label>
               <select className="campo-seleccion" value={modalCargo.tipoCargo} onChange={(e) => setModalCargo({ ...modalCargo, tipoCargo: e.target.value })}>
-                <option value="EARLY_LATE">EARLY / LATE CHECK-OUT</option>
+                <option value="EARLY_LATE">HORA EXTRA (ENTRADA TEMPRANO / SALIDA TARDE)</option>
                 <option value="LAVANDERIA">LAVANDERÍA</option>
                 <option value="PENALIDAD">PENALIDAD</option>
                 <option value="MINIBAR">MINIBAR</option>
@@ -467,7 +468,7 @@ export default function FoliosFacturacion() {
               <input type="number" step="0.01" min="0" className="campo-entrada" value={modalDescuento.descuento} onChange={(e) => setModalDescuento({ ...modalDescuento, descuento: e.target.value })} required />
             </div>
             <div className="campo-grupo">
-              <label className="campo-etiqueta">Motivo (quedará en Auditoría)</label>
+              <label className="campo-etiqueta">Motivo del descuento</label>
               <input className="campo-entrada" value={modalDescuento.motivo} onChange={(e) => setModalDescuento({ ...modalDescuento, motivo: e.target.value })} required />
             </div>
             <button type="submit" className="boton boton-primario">Aplicar Descuento</button>
@@ -529,7 +530,7 @@ export default function FoliosFacturacion() {
         )}
       </ModalBase>
 
-      <ModalBase abierto={!!modalComprobante} titulo="Emitir Comprobante Electrónico" alCerrar={() => setModalComprobante(null)}>
+      <ModalBase abierto={!!modalComprobante} titulo="Entregar Boleta o Factura" alCerrar={() => setModalComprobante(null)}>
         {modalComprobante && (
           <form onSubmit={emitirComprobante}>
             <div className="fila-formulario">
@@ -538,7 +539,7 @@ export default function FoliosFacturacion() {
                 <select className="campo-seleccion" value={modalComprobante.tipoComprobante} onChange={(e) => setModalComprobante({ ...modalComprobante, tipoComprobante: e.target.value })}>
                   <option value="BOLETA">BOLETA</option>
                   <option value="FACTURA">FACTURA</option>
-                  <option value="TICKET">TICKET</option>
+                  <option value="TICKET">NOTA DE VENTA</option>
                   <option value="NOTA_CREDITO">NOTA DE CRÉDITO</option>
                 </select>
               </div>
@@ -566,11 +567,11 @@ export default function FoliosFacturacion() {
         )}
       </ModalBase>
 
-      <ModalBase abierto={!!modalAnulacion} titulo="Confirmar Anulación (Auditada)" alCerrar={() => setModalAnulacion(null)}>
+      <ModalBase abierto={!!modalAnulacion} titulo="Confirmar Anulación" alCerrar={() => setModalAnulacion(null)}>
         {modalAnulacion && (
           <form onSubmit={confirmarAnulacion}>
             <div className="alerta-caja advertencia">
-              Esta acción quedará registrada en el log de auditoría con su usuario y fecha.
+              Esta anulación quedará guardada con tu usuario, fecha y motivo.
             </div>
             <div className="campo-grupo">
               <label className="campo-etiqueta">Motivo de Anulación</label>

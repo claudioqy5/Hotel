@@ -4,7 +4,7 @@ import { api } from '../servicios/clienteApi';
 import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import ComprobanteImprimible from '../componentes/ComprobanteImprimible';
 import { formatearMoneda } from '../utilidades/formato';
-import '../estilos/pos.css';
+import './PuntoVenta.css';
 
 export default function PuntoVenta() {
   const { exito, error } = usarNotificaciones();
@@ -25,6 +25,7 @@ export default function PuntoVenta() {
   const [tipoComprobante, setTipoComprobante] = useState('TICKET');
   const [documentoCliente, setDocumentoCliente] = useState('00000000');
   const [nombreCliente, setNombreCliente] = useState('CLIENTE VARIOS');
+  const [dineroRecibido, setDineroRecibido] = useState('');
   const [comprobanteEmitido, setComprobanteEmitido] = useState(null);
 
   const cargar = async () => {
@@ -78,6 +79,30 @@ export default function PuntoVenta() {
   };
 
   const totalCarrito = carrito.reduce((acc, i) => acc + (i.cantidad * i.precioVenta - (i.descuento || 0)), 0);
+  const mostrarIgv = destino === 'VENTA_DIRECTA' && (tipoComprobante === 'BOLETA' || tipoComprobante === 'FACTURA');
+  const subtotalCarrito = mostrarIgv ? Number((totalCarrito / 1.18).toFixed(2)) : totalCarrito;
+  const igvCarrito = mostrarIgv ? Number((totalCarrito - subtotalCarrito).toFixed(2)) : 0;
+
+  const tcEfectivo = moneda === 'PEN' ? 1 : (Number(tipoCambio) > 0 ? Number(tipoCambio) : 1);
+  const totalEnMonedaPago = moneda === 'PEN' ? totalCarrito : Number((totalCarrito / tcEfectivo).toFixed(2));
+  const tieneDineroRecibido = dineroRecibido !== '' && !Number.isNaN(Number(dineroRecibido));
+  const recibidoNumerico = tieneDineroRecibido ? Number(dineroRecibido) : 0;
+  const recibidoEnSoles = Number((recibidoNumerico * tcEfectivo).toFixed(2));
+  const diferenciaSoles = Number((recibidoEnSoles - totalCarrito).toFixed(2));
+
+  const seleccionarTipoComprobante = (nuevoTipo) => {
+    setTipoComprobante(nuevoTipo);
+    if (nuevoTipo === 'FACTURA') {
+      if (documentoCliente === '00000000') setDocumentoCliente('');
+      if (nombreCliente === 'CLIENTE VARIOS') setNombreCliente('');
+    } else if (nuevoTipo === 'TICKET') {
+      if (!documentoCliente.trim()) setDocumentoCliente('00000000');
+      if (!nombreCliente.trim()) setNombreCliente('CLIENTE VARIOS');
+    } else if (nuevoTipo === 'BOLETA') {
+      if (documentoCliente === '00000000') setDocumentoCliente('');
+      if (nombreCliente === 'CLIENTE VARIOS') setNombreCliente('');
+    }
+  };
 
   const procesarVenta = async (e) => {
     e.preventDefault();
@@ -86,7 +111,26 @@ export default function PuntoVenta() {
       return;
     }
 
+    if (destino === 'VENTA_DIRECTA' && metodoPago === 'EFECTIVO' && tieneDineroRecibido && diferenciaSoles < -0.01) {
+      error(`El monto recibido es insuficiente. Faltan ${formatearMoneda(Math.abs(diferenciaSoles))}.`);
+      return;
+    }
+
+    if (destino === 'VENTA_DIRECTA' && tipoComprobante === 'FACTURA') {
+      if (!/^\d{11}$/.test(documentoCliente.trim())) {
+        error('Para emitir Factura, ingrese un RUC válido de 11 dígitos.');
+        return;
+      }
+      if (!nombreCliente.trim()) {
+        error('Para emitir Factura, ingrese la Razón Social del cliente.');
+        return;
+      }
+    }
+
     try {
+      const docFinal = documentoCliente.trim() || '00000000';
+      const nombreFinal = nombreCliente.trim() || 'CLIENTE VARIOS';
+
       const payload = {
         folioIdHabitacion: destino === 'CARGO_HABITACION' ? Number(folioIdHabitacion) : null,
         huespedId: null,
@@ -102,23 +146,27 @@ export default function PuntoVenta() {
         tipoCambio: destino === 'VENTA_DIRECTA' ? Number(tipoCambio) : null,
         numeroReferencia: numeroReferencia || null,
         tipoComprobante: destino === 'VENTA_DIRECTA' && tipoComprobante ? tipoComprobante : null,
-        documentoCliente,
-        nombreCliente
+        documentoCliente: docFinal,
+        nombreCliente: nombreFinal
       };
 
       const res = await api.enviar('/inventario/pos/venta', payload);
       exito(destino === 'CARGO_HABITACION'
-        ? `Cargado al Folio #${res.folioId} correctamente.`
+        ? `Cargado a la Cuenta #${res.folioId} correctamente.`
         : `Venta directa registrada por ${formatearMoneda(res.totalCargos)}.`);
 
       if (res.comprobante) {
+        const esNotaVenta = res.comprobante.tipoComprobante === 'TICKET';
+        const subtotalCalc = esNotaVenta
+          ? res.comprobante.total
+          : Number((res.comprobante.total / 1.18).toFixed(2));
         setComprobanteEmitido({
           ...res.comprobante,
           folioId: res.folioId,
-          documentoCliente,
-          nombreCliente,
-          subtotal: Number((res.comprobante.total / 1.18).toFixed(2)),
-          impuesto: Number((res.comprobante.total - res.comprobante.total / 1.18).toFixed(2)),
+          documentoCliente: docFinal,
+          nombreCliente: nombreFinal,
+          subtotal: subtotalCalc,
+          impuesto: Number((res.comprobante.total - subtotalCalc).toFixed(2)),
           estado: 'EMITIDO',
           fechaEmision: new Date().toISOString()
         });
@@ -126,6 +174,7 @@ export default function PuntoVenta() {
 
       setCarrito([]);
       setNumeroReferencia('');
+      setDineroRecibido('');
       cargar();
     } catch (err) {
       error(err.message);
@@ -170,10 +219,13 @@ export default function PuntoVenta() {
               disabled={p.stockActual <= 0}
               onClick={() => agregarAlCarrito(p)}
             >
+              {p.fotoUrl && (
+                <img src={p.fotoUrl} alt={p.nombre} className="pos-foto-producto" />
+              )}
               <span style={{ fontSize: 11, color: 'var(--texto-tenue)', fontWeight: 700 }}>{p.categoria}</span>
               <span style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--texto-principal)' }}>{p.nombre}</span>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: 6 }}>
-                <strong style={{ color: 'var(--color-primario)', fontSize: 15 }} className="numeros-tabulares">
+                <strong style={{ color: 'var(--texto-principal)', fontSize: 15 }} className="numeros-tabulares">
                   {formatearMoneda(p.precioVenta)}
                 </strong>
                 <span className={`insignia ${p.stockActual <= p.stockMinimo ? 'insignia-peligro' : 'insignia-exito'}`}>
@@ -185,23 +237,149 @@ export default function PuntoVenta() {
         </div>
       </div>
 
-      <div className="tarjeta pos-carrito">
-        <div className="tarjeta-encabezado">
+      <form className="tarjeta pos-carrito" onSubmit={procesarVenta}>
+        <div className="tarjeta-encabezado" style={{ flexShrink: 0, marginBottom: 10 }}>
           <h3 className="tarjeta-titulo" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
             <ShoppingBag size={17} /> Detalle de Venta
           </h3>
-          {carrito.length > 0 && (
-            <button type="button" className="boton boton-secundario boton-pequeno" onClick={() => setCarrito([])}>
-              Limpiar
-            </button>
+          <select
+            className="campo-seleccion pos-select-operacion"
+            aria-label="Tipo de Operación"
+            value={destino}
+            onChange={(e) => setDestino(e.target.value)}
+          >
+            <option value="VENTA_DIRECTA">Venta Directa</option>
+            <option value="CARGO_HABITACION">Cargar a Habitación</option>
+          </select>
+        </div>
+
+        <div className="pos-cabecera-carrito">
+          {destino === 'CARGO_HABITACION' ? (
+            <div className="pos-fila-compacta habitacion">
+              <select
+                className="campo-seleccion"
+                aria-label="Cuenta o habitación ocupada"
+                value={folioIdHabitacion}
+                onChange={(e) => setFolioIdHabitacion(e.target.value)}
+                required
+              >
+                <option value="">Cuenta o habitación...</option>
+                {foliosAbiertos.map((f) => (
+                  <option key={f.folioId} value={f.folioId}>
+                    #{f.folioId} · {f.habitacionNumero ? `Hab. ${f.habitacionNumero}` : f.codigoReserva} · {f.huesped}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="campo-seleccion"
+                aria-label="Origen del consumo"
+                value={tipoCargo}
+                onChange={(e) => setTipoCargo(e.target.value)}
+              >
+                <option value="PRODUCTO_POS">Tienda (POS)</option>
+                <option value="MINIBAR">Minibar</option>
+              </select>
+            </div>
+          ) : (
+            <>
+              <div className="pos-segmento tres primario" role="group" aria-label="Tipo de Comprobante">
+                {[
+                  { valor: 'TICKET', etiqueta: 'Nota de Venta' },
+                  { valor: 'BOLETA', etiqueta: 'Boleta' },
+                  { valor: 'FACTURA', etiqueta: 'Factura' }
+                ].map((op) => (
+                  <button
+                    key={op.valor}
+                    type="button"
+                    className={`pos-segmento-btn ${tipoComprobante === op.valor ? 'activo' : ''}`}
+                    onClick={() => seleccionarTipoComprobante(op.valor)}
+                  >
+                    {op.etiqueta}
+                  </button>
+                ))}
+              </div>
+
+              <div className="pos-fila-compacta cliente">
+                <input
+                  className="campo-entrada"
+                  aria-label={tipoComprobante === 'FACTURA' ? 'RUC Cliente' : 'DNI / Documento Cliente'}
+                  placeholder={tipoComprobante === 'FACTURA' ? 'RUC (11 dígitos)' : 'DNI / Doc. (opcional)'}
+                  value={documentoCliente}
+                  onChange={(e) => setDocumentoCliente(e.target.value)}
+                />
+                <input
+                  className="campo-entrada"
+                  aria-label={tipoComprobante === 'FACTURA' ? 'Razón Social' : 'Nombre Cliente'}
+                  placeholder={tipoComprobante === 'FACTURA' ? 'Razón Social' : 'Nombre / CLIENTE VARIOS'}
+                  value={nombreCliente}
+                  onChange={(e) => setNombreCliente(e.target.value)}
+                />
+              </div>
+
+              <div className="pos-fila-compacta pago">
+                <select
+                  className="campo-seleccion"
+                  aria-label="Método de Pago"
+                  value={metodoPago}
+                  onChange={(e) => {
+                    setMetodoPago(e.target.value);
+                    setDineroRecibido('');
+                  }}
+                >
+                  <option value="EFECTIVO">Efectivo</option>
+                  <option value="TARJETA_POS">Tarjeta POS</option>
+                  <option value="YAPE_PLIN">Yape / Plin</option>
+                  <option value="TRANSFERENCIA">Transferencia</option>
+                </select>
+
+                <select
+                  className="campo-seleccion"
+                  aria-label="Moneda"
+                  value={moneda}
+                  onChange={(e) => {
+                    setMoneda(e.target.value);
+                    setTipoCambio(e.target.value === 'PEN' ? 1 : 3.75);
+                    setDineroRecibido('');
+                  }}
+                >
+                  <option value="PEN">PEN (S/)</option>
+                  <option value="USD">USD ($)</option>
+                </select>
+
+                {moneda !== 'PEN' && (
+                  <label className="pos-campo-prefijo" title="Tipo de Cambio">
+                    <span>T.C.</span>
+                    <input
+                      type="number"
+                      step="0.0001"
+                      value={tipoCambio}
+                      onChange={(e) => setTipoCambio(e.target.value)}
+                    />
+                  </label>
+                )}
+
+                {metodoPago !== 'EFECTIVO' && (
+                  <input
+                    className="campo-entrada"
+                    aria-label="Número de operación"
+                    placeholder="N° Operación"
+                    value={numeroReferencia}
+                    onChange={(e) => setNumeroReferencia(e.target.value)}
+                  />
+                )}
+              </div>
+            </>
           )}
         </div>
 
-        {carrito.length === 0 ? (
-          <p style={{ color: 'var(--texto-tenue)', margin: '12px 0' }}>Seleccione productos de la tienda o minibar.</p>
-        ) : (
-          <div style={{ marginBottom: 14 }}>
-            {carrito.map((item) => (
+        <div className="pos-lista-carrito">
+          {carrito.length === 0 ? (
+            <div className="pos-carrito-vacio">
+              <ShoppingBag size={30} style={{ opacity: 0.35 }} />
+              <p style={{ margin: 0 }}>Seleccione productos de la tienda o minibar para agregarlos a la venta.</p>
+            </div>
+          ) : (
+            carrito.map((item) => (
               <div key={item.productoId} className="pos-item-carrito">
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ fontWeight: 600, fontSize: 13 }}>{item.nombre}</div>
@@ -230,115 +408,83 @@ export default function PuntoVenta() {
                   </button>
                 </div>
               </div>
-            ))}
-          </div>
-        )}
-
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 17, fontWeight: 800, padding: '10px 0', borderTop: '2px solid var(--borde-suave)', marginBottom: 14 }} className="numeros-tabulares">
-          <span>Total</span>
-          <span>{formatearMoneda(totalCarrito)}</span>
+            ))
+          )}
         </div>
 
-        <form onSubmit={procesarVenta}>
-          <div className="campo-grupo">
-            <label className="campo-etiqueta">Tipo de Operación</label>
-            <select className="campo-seleccion" value={destino} onChange={(e) => setDestino(e.target.value)}>
-              <option value="VENTA_DIRECTA">Venta Directa (Contado)</option>
-              <option value="CARGO_HABITACION">Cargar a Cuenta de Habitación</option>
-            </select>
+        <div className="pos-pie-carrito">
+          <div className="pos-resumen-totales numeros-tabulares">
+            {mostrarIgv && (
+              <>
+                <div className="pos-fila-subtotal">
+                  <span>Op. Gravada (Subtotal)</span>
+                  <span>{formatearMoneda(subtotalCarrito)}</span>
+                </div>
+                <div className="pos-fila-subtotal">
+                  <span>IGV (18%)</span>
+                  <span>{formatearMoneda(igvCarrito)}</span>
+                </div>
+              </>
+            )}
+            <div className="pos-fila-total">
+              <span>Total</span>
+              <span>{formatearMoneda(totalCarrito)}</span>
+            </div>
           </div>
 
-          {destino === 'CARGO_HABITACION' ? (
-            <>
-              <div className="campo-grupo">
-                <label className="campo-etiqueta">Folio / Habitación Ocupada</label>
-                <select className="campo-seleccion" value={folioIdHabitacion} onChange={(e) => setFolioIdHabitacion(e.target.value)} required>
-                  <option value="">Seleccione folio...</option>
-                  {foliosAbiertos.map((f) => (
-                    <option key={f.folioId} value={f.folioId}>
-                      Folio #{f.folioId} · {f.habitacionNumero ? `Hab. ${f.habitacionNumero}` : f.codigoReserva} · {f.huesped}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="campo-grupo">
-                <label className="campo-etiqueta">Origen del Consumo</label>
-                <select className="campo-seleccion" value={tipoCargo} onChange={(e) => setTipoCargo(e.target.value)}>
-                  <option value="PRODUCTO_POS">Tienda Recepción (POS)</option>
-                  <option value="MINIBAR">Minibar de Habitación</option>
-                </select>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="fila-formulario">
-                <div className="campo-grupo">
-                  <label className="campo-etiqueta">Método de Pago</label>
-                  <select className="campo-seleccion" value={metodoPago} onChange={(e) => setMetodoPago(e.target.value)}>
-                    <option value="EFECTIVO">EFECTIVO</option>
-                    <option value="TARJETA_POS">TARJETA POS</option>
-                    <option value="YAPE_PLIN">YAPE / PLIN</option>
-                    <option value="TRANSFERENCIA">TRANSFERENCIA</option>
-                  </select>
-                </div>
-                <div className="campo-grupo">
-                  <label className="campo-etiqueta">Moneda</label>
-                  <select
-                    className="campo-seleccion"
-                    value={moneda}
-                    onChange={(e) => {
-                      setMoneda(e.target.value);
-                      setTipoCambio(e.target.value === 'PEN' ? 1 : 3.75);
-                    }}
-                  >
-                    <option value="PEN">PEN (S/)</option>
-                    <option value="USD">USD ($)</option>
-                  </select>
+          {destino === 'VENTA_DIRECTA' && metodoPago === 'EFECTIVO' && (
+            <div className="pos-bloque-vuelto numeros-tabulares">
+              <div className="pos-caja-vuelto">
+                <label className="pos-campo-prefijo">
+                  <span>{moneda === 'USD' ? 'Recibido $' : 'Recibido S/'}</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder={totalEnMonedaPago > 0 ? totalEnMonedaPago.toFixed(2) : '0.00'}
+                    value={dineroRecibido}
+                    onChange={(e) => setDineroRecibido(e.target.value)}
+                  />
+                </label>
+
+                <div className="pos-vuelto-resultado">
+                  {tieneDineroRecibido ? (
+                    diferenciaSoles >= 0 ? (
+                      <span className="pos-vuelto-ok">
+                        Vuelto: <strong>{formatearMoneda(diferenciaSoles)}</strong>
+                      </span>
+                    ) : (
+                      <span className="pos-vuelto-falta">
+                        Falta: <strong>{formatearMoneda(Math.abs(diferenciaSoles))}</strong>
+                      </span>
+                    )
+                  ) : moneda === 'USD' && totalCarrito > 0 ? (
+                    <span>
+                      Total USD: <strong>{formatearMoneda(totalEnMonedaPago, 'USD')}</strong>
+                    </span>
+                  ) : (
+                    <span>
+                      Vuelto: <strong>{formatearMoneda(0)}</strong>
+                    </span>
+                  )}
                 </div>
               </div>
 
-              {moneda !== 'PEN' && (
-                <div className="campo-grupo">
-                  <label className="campo-etiqueta">Tipo de Cambio</label>
-                  <input type="number" step="0.0001" className="campo-entrada" value={tipoCambio} onChange={(e) => setTipoCambio(e.target.value)} />
+              {moneda === 'USD' && tieneDineroRecibido && (
+                <div className="pos-vuelto-equivalencia">
+                  {formatearMoneda(recibidoNumerico, 'USD')} × {tcEfectivo} = {formatearMoneda(recibidoEnSoles)}
+                  {totalCarrito > 0 ? ` (Total: ${formatearMoneda(totalEnMonedaPago, 'USD')})` : ''}
                 </div>
               )}
-
-              {metodoPago !== 'EFECTIVO' && (
-                <div className="campo-grupo">
-                  <label className="campo-etiqueta">N° Operación / Referencia</label>
-                  <input className="campo-entrada" value={numeroReferencia} onChange={(e) => setNumeroReferencia(e.target.value)} />
-                </div>
-              )}
-
-              <div className="fila-formulario">
-                <div className="campo-grupo">
-                  <label className="campo-etiqueta">Comprobante</label>
-                  <select className="campo-seleccion" value={tipoComprobante} onChange={(e) => setTipoComprobante(e.target.value)}>
-                    <option value="TICKET">TICKET</option>
-                    <option value="BOLETA">BOLETA</option>
-                    <option value="FACTURA">FACTURA</option>
-                    <option value="">Sin comprobante</option>
-                  </select>
-                </div>
-                <div className="campo-grupo">
-                  <label className="campo-etiqueta">Doc. Cliente</label>
-                  <input className="campo-entrada" value={documentoCliente} onChange={(e) => setDocumentoCliente(e.target.value)} />
-                </div>
-              </div>
-              <div className="campo-grupo">
-                <label className="campo-etiqueta">Nombre / Razón Social</label>
-                <input className="campo-entrada" value={nombreCliente} onChange={(e) => setNombreCliente(e.target.value)} />
-              </div>
-            </>
+            </div>
           )}
 
           <button type="submit" className="boton boton-primario" style={{ width: '100%' }}>
             <CheckCircle2 size={16} />
             {destino === 'CARGO_HABITACION' ? 'Cargar a Habitación' : 'Cobrar y Emitir'}
           </button>
-        </form>
-      </div>
+        </div>
+      </form>
 
       <ComprobanteImprimible comprobante={comprobanteEmitido} alCerrar={() => setComprobanteEmitido(null)} />
     </div>

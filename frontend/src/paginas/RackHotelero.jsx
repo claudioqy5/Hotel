@@ -16,13 +16,13 @@ import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import InsigniaEstado from '../componentes/InsigniaEstado';
 import ModalBase from '../componentes/ModalBase';
 import {
-  fechaHoraInputLocal,
+  etiquetaTipoCuenta,
   fechaInputHoy,
   formatearFecha,
   formatearFechaHora,
   formatearMoneda
 } from '../utilidades/formato';
-import '../estilos/rack.css';
+import './RackHotelero.css';
 
 export default function RackHotelero() {
   const { exito, error } = usarNotificaciones();
@@ -30,7 +30,9 @@ export default function RackHotelero() {
   const [pestana, setPestana] = useState('rack');
   const [fechaInicio, setFechaInicio] = useState(fechaInputHoy(-1));
   const [dias, setDias] = useState(14);
+  const [mesSeleccionado, setMesSeleccionado] = useState(() => fechaInputHoy(0).slice(0, 7));
   const [rack, setRack] = useState(null);
+  const [resumenMensual, setResumenMensual] = useState(null);
   const [reservas, setReservas] = useState([]);
   const [filtroEstado, setFiltroEstado] = useState('');
   const [buscarReserva, setBuscarReserva] = useState('');
@@ -59,13 +61,16 @@ export default function RackHotelero() {
 
   const cargarRack = async () => {
     try {
-      const [datosRack, datosReservas, listaHuespedes, listaTarifas] = await Promise.all([
+      const [anioMes, numMes] = mesSeleccionado.split('-').map(Number);
+      const [datosRack, datosMensual, datosReservas, listaHuespedes, listaTarifas] = await Promise.all([
         api.obtener(`/reservas/rack?fechaInicio=${fechaInicio}&dias=${dias}`),
+        api.obtener(`/reservas/resumen-mensual?anio=${anioMes}&mes=${numMes}`),
         api.obtener(`/reservas?estado=${encodeURIComponent(filtroEstado)}&buscar=${encodeURIComponent(buscarReserva)}`),
         api.obtener('/huespedes'),
         api.obtener('/tarifas?soloActivas=true')
       ]);
       setRack(datosRack);
+      setResumenMensual(datosMensual);
       setReservas(datosReservas);
       setHuespedes(listaHuespedes);
       setTarifas(listaTarifas);
@@ -76,7 +81,7 @@ export default function RackHotelero() {
 
   useEffect(() => {
     cargarRack();
-  }, [fechaInicio, dias, filtroEstado]);
+  }, [fechaInicio, dias, mesSeleccionado, filtroEstado]);
 
   const listaDias = useMemo(() => {
     const arr = [];
@@ -104,21 +109,17 @@ export default function RackHotelero() {
     const habDefault = habitacionPrevia || rack?.habitaciones?.[0];
     const tarifaDefault = tarifas.find((t) => t.tipoHabitacionId === habDefault?.tipoHabitacionId);
     const ahora = new Date();
-    const ahoraLocal = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}T${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
-    const entrada = esWalkIn
-      ? ahoraLocal
-      : (fechaPrevia ? `${fechaPrevia}T14:00` : fechaHoraInputLocal(0, 14));
+    const hh = String(ahora.getHours()).padStart(2, '0');
+    const mm = String(ahora.getMinutes()).padStart(2, '0');
+    const ahoraLocal = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}T${hh}:${mm}`;
 
-    let salida;
-    if (tarifaDefault?.modalidad === 'HORAS' && tarifaDefault.cantidadHoras) {
-      salida = sumarHorasInputLocal(entrada, tarifaDefault.cantidadHoras);
-    } else if (fechaPrevia && !esWalkIn) {
-      const d = new Date(`${fechaPrevia}T12:00:00`);
-      d.setDate(d.getDate() + 1);
-      salida = `${d.toISOString().slice(0, 10)}T12:00`;
-    } else {
-      salida = fechaHoraInputLocal(1, 12);
-    }
+    const entrada = !esWalkIn && fechaPrevia && fechaPrevia !== fechaInputHoy(0)
+      ? `${fechaPrevia}T${hh}:${mm}`
+      : ahoraLocal;
+
+    const salida = tarifaDefault?.modalidad === 'HORAS' && tarifaDefault.cantidadHoras
+      ? sumarHorasInputLocal(entrada, tarifaDefault.cantidadHoras)
+      : sumarHorasInputLocal(entrada, 24);
 
     setModalNueva({
       esWalkIn,
@@ -133,7 +134,7 @@ export default function RackHotelero() {
         ? [{
             habitacionId: habDefault.habitacionId,
             tarifaId: tarifaDefault?.tarifaId || '',
-            precioPactado: tarifaDefault?.precio ?? habDefault.precioBaseNoche,
+            precioPactado: tarifaDefault?.precio ?? 0,
             cantidadLlavesEntregadas: 1,
             placaVehiculo: '',
             vehiculoDetalle: '',
@@ -190,7 +191,7 @@ export default function RackHotelero() {
 
       if (modalNueva.esWalkIn) {
         await api.enviar('/reservas/walk-in', cuerpo);
-        exito('Walk-In registrado y check-in realizado.');
+        exito('Ingreso directo registrado.');
       } else {
         await api.enviar('/reservas', cuerpo);
         exito('Reserva creada correctamente.');
@@ -217,7 +218,7 @@ export default function RackHotelero() {
             espacioCochera: h.espacioCochera
           }))
       });
-      exito('Check-In realizado y folio aperturado.');
+      exito('Ingreso registrado y cuenta abierta.');
       await abrirDetalle(detalleReserva.reservaId);
       cargarRack();
     } catch (err) {
@@ -228,7 +229,7 @@ export default function RackHotelero() {
   const ejecutarCheckOut = async () => {
     try {
       await api.enviar(`/reservas/${detalleReserva.reservaId}/check-out`, {});
-      exito('Check-Out completado. Habitación marcada como SUCIA.');
+      exito('Salida registrada. Habitación marcada como SUCIA.');
       await abrirDetalle(detalleReserva.reservaId);
       cargarRack();
     } catch (err) {
@@ -312,6 +313,22 @@ export default function RackHotelero() {
     setFechaInicio(d.toISOString().slice(0, 10));
   };
 
+  const desplazarMes = (deltaMes) => {
+    const [anio, mes] = mesSeleccionado.split('-').map(Number);
+    const d = new Date(anio, mes - 1 + deltaMes, 1);
+    setMesSeleccionado(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  };
+
+  const celdasMes = useMemo(() => {
+    if (!resumenMensual) return [];
+    const primerDia = new Date(resumenMensual.anio, resumenMensual.mes - 1, 1);
+    const desplazamientoLunes = (primerDia.getDay() + 6) % 7;
+    const celdas = [];
+    for (let i = 0; i < desplazamientoLunes; i++) celdas.push(null);
+    for (const d of resumenMensual.dias) celdas.push(d);
+    return celdas;
+  }, [resumenMensual]);
+
   const hoyIso = fechaInputHoy(0);
 
   return (
@@ -319,7 +336,10 @@ export default function RackHotelero() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
         <div className="barra-pestanas" style={{ marginBottom: 0 }}>
           <button type="button" className={`pestana ${pestana === 'rack' ? 'activa' : ''}`} onClick={() => setPestana('rack')}>
-            Rack Visual (Calendario)
+            Calendario de Habitaciones
+          </button>
+          <button type="button" className={`pestana ${pestana === 'mensual' ? 'activa' : ''}`} onClick={() => setPestana('mensual')}>
+            Resumen Mensual
           </button>
           <button type="button" className={`pestana ${pestana === 'listado' ? 'activa' : ''}`} onClick={() => setPestana('listado')}>
             Listado de Reservas y Estadías
@@ -328,7 +348,7 @@ export default function RackHotelero() {
 
         <div style={{ display: 'flex', gap: 8 }}>
           <button type="button" className="boton boton-acento" onClick={() => abrirModalCrear(true)}>
-            <LogIn size={15} /> Walk-In Directo
+            <LogIn size={15} /> Ingreso Directo (sin reserva)
           </button>
           <button type="button" className="boton boton-primario" onClick={() => abrirModalCrear(false)}>
             <Plus size={15} /> Nueva Reserva
@@ -355,13 +375,14 @@ export default function RackHotelero() {
                   <option value={7}>7 días</option>
                   <option value={14}>14 días</option>
                   <option value={21}>21 días</option>
+                  <option value={30}>30 días</option>
                 </select>
               </div>
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11.5 }}>
-                <span className="insignia insignia-info">EN CASA</span>
+                <span className="insignia insignia-info">HOSPEDADO</span>
                 <span className="insignia insignia-advertencia">CONFIRMADA</span>
-                <span className="insignia insignia-exito">CHECK OUT</span>
+                <span className="insignia insignia-exito">SALIDA REGISTRADA</span>
                 <span className="insignia insignia-peligro">BLOQUEADA</span>
               </div>
             </div>
@@ -392,7 +413,7 @@ export default function RackHotelero() {
                         <InsigniaEstado valor={hab.estadoLimpieza} />
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--texto-tenue)' }}>
-                        {hab.tipoNombre} · {formatearMoneda(hab.precioBaseNoche)}
+                        {hab.tipoNombre} · Piso {hab.piso}
                       </div>
                     </td>
 
@@ -439,6 +460,125 @@ export default function RackHotelero() {
         </div>
       )}
 
+      {pestana === 'mensual' && resumenMensual && (
+        <div>
+          <div className="tarjeta" style={{ marginBottom: 14, padding: '12px 16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button type="button" className="boton boton-secundario boton-pequeno" onClick={() => desplazarMes(-1)}>
+                  <ChevronLeft size={15} /> Mes Anterior
+                </button>
+                <input
+                  type="month"
+                  className="campo-entrada"
+                  style={{ width: 170 }}
+                  value={mesSeleccionado}
+                  onChange={(e) => setMesSeleccionado(e.target.value)}
+                />
+                <button type="button" className="boton boton-secundario boton-pequeno" onClick={() => setMesSeleccionado(hoyIso.slice(0, 7))}>
+                  Mes Actual
+                </button>
+                <button type="button" className="boton boton-secundario boton-pequeno" onClick={() => desplazarMes(1)}>
+                  Mes Siguiente <ChevronRight size={15} />
+                </button>
+              </div>
+              <div style={{ fontSize: 12.5, color: 'var(--texto-tenue)' }}>
+                Haz clic en cualquier día para ver el calendario detallado de esa fecha
+              </div>
+            </div>
+          </div>
+
+          <div className="tarjeta" style={{ marginBottom: 16 }}>
+            <div className="tarjeta-encabezado">
+              <h3 className="tarjeta-titulo">
+                Ocupación Diaria del Mes ({new Date(resumenMensual.anio, resumenMensual.mes - 1, 1).toLocaleDateString('es-PE', { month: 'long', year: 'numeric' })})
+              </h3>
+            </div>
+            <div className="mes-grilla">
+              {['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((nom) => (
+                <div key={nom} className="mes-cabecera-dia">{nom}</div>
+              ))}
+              {celdasMes.map((celda, idx) => {
+                if (!celda) {
+                  return <div key={`vacio-${idx}`} className="mes-celda vacia" />;
+                }
+                const esHoy = celda.fecha === hoyIso;
+                return (
+                  <div
+                    key={celda.fecha}
+                    className={`mes-celda ${esHoy ? 'hoy' : ''}`}
+                    onClick={() => {
+                      setFechaInicio(celda.fecha);
+                      setPestana('rack');
+                    }}
+                    title={`Ver detalle del ${celda.fecha}`}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ fontSize: 14, color: 'var(--texto-principal)' }}>{celda.dia}</strong>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: celda.habitacionesOcupadas > 0 ? 'var(--info)' : 'var(--texto-tenue)' }}>
+                        {celda.habitacionesOcupadas}/{celda.totalHabitaciones} hab.
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+                      {celda.llegadas > 0 && (
+                        <span className="insignia insignia-advertencia">+{celda.llegadas} ent.</span>
+                      )}
+                      {celda.salidas > 0 && (
+                        <span className="insignia insignia-exito">-{celda.salidas} sal.</span>
+                      )}
+                    </div>
+
+                    <div>
+                      <div style={{ fontSize: 10.5, color: 'var(--texto-tenue)', textAlign: 'right' }}>
+                        {celda.porcentajeOcupacion}%
+                      </div>
+                      <div className="mes-barra">
+                        <div className="mes-barra-relleno" style={{ width: `${celda.porcentajeOcupacion}%` }} />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="tarjeta">
+            <div className="tarjeta-encabezado">
+              <h3 className="tarjeta-titulo">Resumen por Habitación en el Mes</h3>
+            </div>
+            <div className="contenedor-tabla">
+              <table className="tabla-datos">
+                <thead>
+                  <tr>
+                    <th>Habitación</th>
+                    <th>Tipo</th>
+                    <th>Piso</th>
+                    <th>Estadías</th>
+                    <th>Días Ocupados</th>
+                    <th>% Ocupación</th>
+                    <th>Ingreso Estimado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {resumenMensual.porHabitacion.map((h) => (
+                    <tr key={h.habitacionId}>
+                      <td><strong>Hab. {h.numero}</strong></td>
+                      <td>{h.tipoNombre}</td>
+                      <td>Piso {h.piso}</td>
+                      <td>{h.cantidadEstadias}</td>
+                      <td className="numeros-tabulares">{h.diasOcupados} / {resumenMensual.diasEnMes}</td>
+                      <td className="numeros-tabulares"><strong>{h.porcentajeOcupacion}%</strong></td>
+                      <td className="numeros-tabulares"><strong>{formatearMoneda(h.ingresoEstimado)}</strong></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
       {pestana === 'listado' && (
         <div className="tarjeta">
           <form
@@ -458,10 +598,10 @@ export default function RackHotelero() {
             <select className="campo-seleccion" style={{ width: 170 }} value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)}>
               <option value="">Todos los estados</option>
               <option value="CONFIRMADA">CONFIRMADA</option>
-              <option value="EN_CASA">EN CASA</option>
-              <option value="CHECK_OUT">CHECK OUT</option>
+              <option value="EN_CASA">HOSPEDADO</option>
+              <option value="CHECK_OUT">SALIDA REGISTRADA</option>
               <option value="CANCELADA">CANCELADA</option>
-              <option value="NO_SHOW">NO SHOW</option>
+              <option value="NO_SHOW">NO SE PRESENTÓ</option>
             </select>
             <button type="submit" className="boton boton-secundario">Filtrar</button>
           </form>
@@ -509,7 +649,7 @@ export default function RackHotelero() {
       {/* Modal Crear Reserva o Walk-In */}
       <ModalBase
         abierto={!!modalNueva}
-        titulo={modalNueva?.esWalkIn ? 'Registrar Walk-In (Ingreso Directo)' : 'Nueva Reserva'}
+        titulo={modalNueva?.esWalkIn ? 'Ingreso Directo (sin reserva)' : 'Nueva Reserva'}
         alCerrar={() => setModalNueva(null)}
         grande
       >
@@ -596,7 +736,7 @@ export default function RackHotelero() {
                   checked={modalNueva.usarFolioMaestro}
                   onChange={(e) => setModalNueva({ ...modalNueva, usarFolioMaestro: e.target.checked })}
                 />
-                Unificar cuenta en Folio Maestro
+                Unificar todas las habitaciones en una sola cuenta
               </label>
             </div>
 
@@ -608,6 +748,7 @@ export default function RackHotelero() {
                   className="boton boton-secundario boton-pequeno"
                   onClick={() => {
                     const hab = rack?.habitaciones?.[0];
+                    const tHab = tarifas.find((t) => t.tipoHabitacionId === hab?.tipoHabitacionId);
                     setModalNueva({
                       ...modalNueva,
                       esReservaGrupal: true,
@@ -615,8 +756,8 @@ export default function RackHotelero() {
                         ...modalNueva.habitaciones,
                         {
                           habitacionId: hab?.habitacionId || '',
-                          tarifaId: '',
-                          precioPactado: hab?.precioBaseNoche || 120,
+                          tarifaId: tHab?.tarifaId || '',
+                          precioPactado: tHab?.precio ?? 0,
                           cantidadLlavesEntregadas: 1,
                           placaVehiculo: '',
                           vehiculoDetalle: '',
@@ -645,8 +786,9 @@ export default function RackHotelero() {
                           onChange={(e) => {
                             const idHab = Number(e.target.value);
                             const hSel = rack?.habitaciones?.find((h) => h.habitacionId === idHab);
+                            const tDef = tarifas.find((t) => t.tipoHabitacionId === hSel?.tipoHabitacionId);
                             const copia = [...modalNueva.habitaciones];
-                            copia[idx] = { ...copia[idx], habitacionId: idHab, tarifaId: '', precioPactado: hSel?.precioBaseNoche || 120 };
+                            copia[idx] = { ...copia[idx], habitacionId: idHab, tarifaId: tDef?.tarifaId || '', precioPactado: tDef?.precio ?? 0 };
                             setModalNueva({ ...modalNueva, habitaciones: copia });
                           }}
                         >
@@ -670,7 +812,7 @@ export default function RackHotelero() {
                             copia[idx] = {
                               ...copia[idx],
                               tarifaId: tId,
-                              precioPactado: tSel ? tSel.precio : (habObj?.precioBaseNoche || copia[idx].precioPactado)
+                              precioPactado: tSel ? tSel.precio : copia[idx].precioPactado
                             };
                             let nuevaSalida = modalNueva.fechaSalidaProgramada;
                             if (tSel?.modalidad === 'HORAS' && tSel.cantidadHoras) {
@@ -679,10 +821,10 @@ export default function RackHotelero() {
                             setModalNueva({ ...modalNueva, habitaciones: copia, fechaSalidaProgramada: nuevaSalida });
                           }}
                         >
-                          <option value="">Tarifa Base</option>
+                          <option value="">Precio manual (sin tarifa)</option>
                           {tarifasHab.map((t) => (
                             <option key={t.tarifaId} value={t.tarifaId}>
-                              {t.nombre} ({t.modalidad === 'HORAS' ? `${t.cantidadHoras}h` : 'Noche'}) - {formatearMoneda(t.precio)}
+                              {t.modalidad === 'HORAS' ? `${t.cantidadHoras} horas` : 'Por Noche'} — {formatearMoneda(t.precio)}
                             </option>
                           ))}
                         </select>
@@ -758,7 +900,7 @@ export default function RackHotelero() {
             </div>
 
             <button type="submit" className="boton boton-primario">
-              {modalNueva.esWalkIn ? 'Registrar Walk-In e Ingresar' : 'Confirmar Reserva'}
+              {modalNueva.esWalkIn ? 'Registrar Ingreso' : 'Confirmar Reserva'}
             </button>
           </form>
         )}
@@ -813,145 +955,253 @@ export default function RackHotelero() {
         grande
       >
         {detalleReserva && (
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+          <div style={{ display: 'grid', gap: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
               <div>
-                <div style={{ fontSize: 16, fontWeight: 700 }}>
+                <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--texto-principal)' }}>
                   {detalleReserva.huespedTitular?.nombres} {detalleReserva.huespedTitular?.apellidos}
                 </div>
-                <div style={{ fontSize: 12.5, color: 'var(--texto-tenue)' }}>
+                <div style={{ fontSize: 12.5, color: 'var(--texto-tenue)', marginTop: 2 }}>
                   {detalleReserva.huespedTitular?.tipoDocumento} {detalleReserva.huespedTitular?.numeroDocumento} · Canal: {detalleReserva.canal}
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <InsigniaEstado valor={detalleReserva.estado} />
                 {(detalleReserva.estado === 'CONFIRMADA' || detalleReserva.estado === 'PENDIENTE') && (
                   <>
                     <button type="button" className="boton boton-exito boton-pequeno" onClick={() => ejecutarCheckIn(detalleReserva.esReservaGrupal)}>
-                      <LogIn size={14} /> Check-In
+                      <LogIn size={14} /> Registrar Ingreso
                     </button>
                     <button type="button" className="boton boton-peligro boton-pequeno" onClick={() => cancelarONoShow('cancelar')}>
                       <XCircle size={14} /> Cancelar
                     </button>
                     <button type="button" className="boton boton-secundario boton-pequeno" onClick={() => cancelarONoShow('no-show')}>
-                      No Show
+                      No se presentó
                     </button>
                   </>
                 )}
                 {detalleReserva.estado === 'EN_CASA' && (
                   <button type="button" className="boton boton-primario boton-pequeno" onClick={ejecutarCheckOut}>
-                    <LogOut size={14} /> Realizar Check-Out
+                    <LogOut size={14} /> Registrar Salida
                   </button>
                 )}
               </div>
             </div>
 
-            <div className="fila-formulario" style={{ marginBottom: 14, fontSize: 12.5, background: 'var(--fondo-sutil)', padding: 10, borderRadius: 8 }}>
-              <div><strong>Entrada Prog.:</strong> {formatearFechaHora(detalleReserva.fechaEntradaProgramada)}</div>
-              <div><strong>Salida Prog.:</strong> {formatearFechaHora(detalleReserva.fechaSalidaProgramada)}</div>
-              <div><strong>Check-In Real:</strong> {formatearFechaHora(detalleReserva.fechaCheckInReal)}</div>
-              <div><strong>Check-Out Real:</strong> {formatearFechaHora(detalleReserva.fechaCheckOutReal)}</div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                gap: 12,
+                background: 'var(--fondo-sutil)',
+                padding: '12px 14px',
+                borderRadius: 8,
+                border: '1px solid var(--borde-suave)'
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--texto-tenue)', marginBottom: 2 }}>Entrada Programada</div>
+                <div style={{ fontSize: 13, fontWeight: 700 }} className="numeros-tabulares">{formatearFechaHora(detalleReserva.fechaEntradaProgramada)}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--texto-tenue)', marginBottom: 2 }}>Salida Programada</div>
+                <div style={{ fontSize: 13, fontWeight: 700 }} className="numeros-tabulares">{formatearFechaHora(detalleReserva.fechaSalidaProgramada)}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--texto-tenue)', marginBottom: 2 }}>Ingreso Real</div>
+                <div style={{ fontSize: 13, fontWeight: 700 }} className="numeros-tabulares">{formatearFechaHora(detalleReserva.fechaCheckInReal)}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--texto-tenue)', marginBottom: 2 }}>Salida Real</div>
+                <div style={{ fontSize: 13, fontWeight: 700 }} className="numeros-tabulares">{formatearFechaHora(detalleReserva.fechaCheckOutReal)}</div>
+              </div>
             </div>
 
             {detalleReserva.folios.length > 0 && (
-              <div style={{ marginBottom: 14 }}>
-                <strong>Cuentas / Folios Asociados:</strong>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+              <div>
+                <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>Cuentas Asociadas</div>
+                <div style={{ display: 'grid', gap: 8 }}>
                   {detalleReserva.folios.map((f) => (
                     <Link
                       key={f.folioId}
                       to={`/folios?id=${f.folioId}`}
-                      className="boton boton-secundario boton-pequeno"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        padding: '10px 14px',
+                        border: '1px solid var(--borde-suave)',
+                        borderRadius: 8,
+                        background: '#ffffff',
+                        textDecoration: 'none',
+                        color: 'var(--texto-principal)'
+                      }}
                     >
-                      Folio #{f.folioId} ({f.tipoFolio}) · Saldo: {formatearMoneda(f.saldoPendiente)}
+                      <div style={{ fontSize: 13 }}>
+                        <strong>Cuenta #{f.folioId}</strong>{' '}
+                        <span style={{ color: 'var(--texto-tenue)' }}>· {etiquetaTipoCuenta(f.tipoFolio)}</span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        <span
+                          className="numeros-tabulares"
+                          style={{
+                            fontSize: 13,
+                            fontWeight: 700,
+                            color: f.saldoPendiente > 0 ? 'var(--peligro)' : 'var(--exito)'
+                          }}
+                        >
+                          Saldo: {formatearMoneda(f.saldoPendiente)}
+                        </span>
+                        <span className="boton boton-secundario boton-pequeno">Ver cuenta</span>
+                      </div>
                     </Link>
                   ))}
                 </div>
               </div>
             )}
 
-            <strong>Habitaciones, Llaves, Cochera y Acompañantes</strong>
-            <div style={{ display: 'grid', gap: 10, marginTop: 8 }}>
-              {detalleReserva.habitaciones.map((rh) => (
-                <div key={rh.reservaHabitacionId} style={{ padding: 12, border: '1px solid var(--borde-suave)', borderRadius: 8 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                    <div>
-                      <strong>Hab. {rh.numeroHabitacion}</strong> · {formatearMoneda(rh.precioPactado)} · <InsigniaEstado valor={rh.estado} />
-                      {rh.motivoCambio && <span style={{ fontSize: 12, color: 'var(--peligro)', marginLeft: 8 }}>Motivo cambio: {rh.motivoCambio}</span>}
+            <div>
+              <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>
+                Habitaciones, Llaves, Cochera y Acompañantes
+              </div>
+              <div style={{ display: 'grid', gap: 10 }}>
+                {detalleReserva.habitaciones.map((rh) => (
+                  <div
+                    key={rh.reservaHabitacionId}
+                    style={{
+                      padding: 14,
+                      border: '1px solid var(--borde-suave)',
+                      borderRadius: 10,
+                      display: 'grid',
+                      gap: 10
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: 15 }}>Hab. {rh.numeroHabitacion}</strong>
+                        <span className="numeros-tabulares" style={{ fontWeight: 600, color: 'var(--texto-secundario)' }}>
+                          {formatearMoneda(rh.precioPactado)}
+                        </span>
+                        <InsigniaEstado valor={rh.estado} />
+                        {rh.motivoCambio && (
+                          <span style={{ fontSize: 12, color: 'var(--peligro)' }}>Motivo cambio: {rh.motivoCambio}</span>
+                        )}
+                      </div>
+
+                      {rh.estado === 'ACTIVA' && detalleReserva.estado === 'EN_CASA' && (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="boton boton-secundario boton-pequeno"
+                            onClick={() => setModalLlaves({ ...rh })}
+                          >
+                            <KeyRound size={13} /> Llaves/Cochera
+                          </button>
+                          <button
+                            type="button"
+                            className="boton boton-secundario boton-pequeno"
+                            onClick={() => setModalAcompanante({
+                              reservaHabitacionId: rh.reservaHabitacionId,
+                              modo: 'existente',
+                              huespedId: huespedes[0]?.huespedId || '',
+                              nuevo: { tipoDocumento: 'DNI', numeroDocumento: '', nombres: '', apellidos: '', nacionalidad: 'Peruana' }
+                            })}
+                          >
+                            <UserPlus size={13} /> Acompañante
+                          </button>
+                          <button
+                            type="button"
+                            className="boton boton-acento boton-pequeno"
+                            onClick={() => {
+                              const disp = rack?.habitaciones?.find((h) => h.estadoOperativo === 'DISPONIBLE');
+                              const tDisp = tarifas.find((t) => t.tipoHabitacionId === disp?.tipoHabitacionId);
+                              setModalRoomMove({
+                                reservaHabitacionId: rh.reservaHabitacionId,
+                                nuevaHabitacionId: disp?.habitacionId || '',
+                                nuevoPrecioPactado: tDisp?.precio || rh.precioPactado,
+                                motivoCambio: ''
+                              });
+                            }}
+                          >
+                            <ArrowRightLeft size={13} /> Cambiar Habitación
+                          </button>
+                        </div>
+                      )}
                     </div>
 
-                    {rh.estado === 'ACTIVA' && detalleReserva.estado === 'EN_CASA' && (
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button
-                          type="button"
-                          className="boton boton-secundario boton-pequeno"
-                          onClick={() => setModalLlaves({ ...rh })}
-                        >
-                          <KeyRound size={13} /> Llaves/Cochera
-                        </button>
-                        <button
-                          type="button"
-                          className="boton boton-secundario boton-pequeno"
-                          onClick={() => setModalAcompanante({
-                            reservaHabitacionId: rh.reservaHabitacionId,
-                            modo: 'existente',
-                            huespedId: huespedes[0]?.huespedId || '',
-                            nuevo: { tipoDocumento: 'DNI', numeroDocumento: '', nombres: '', apellidos: '', nacionalidad: 'Peruana' }
-                          })}
-                        >
-                          <UserPlus size={13} /> Acompañante
-                        </button>
-                        <button
-                          type="button"
-                          className="boton boton-acento boton-pequeno"
-                          onClick={() => {
-                            const disp = rack?.habitaciones?.find((h) => h.estadoOperativo === 'DISPONIBLE');
-                            setModalRoomMove({
-                              reservaHabitacionId: rh.reservaHabitacionId,
-                              nuevaHabitacionId: disp?.habitacionId || '',
-                              nuevoPrecioPactado: disp?.precioBaseNoche || rh.precioPactado,
-                              motivoCambio: ''
-                            });
-                          }}
-                        >
-                          <ArrowRightLeft size={13} /> Room Move
-                        </button>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                        gap: 10,
+                        background: 'var(--fondo-sutil)',
+                        padding: '8px 12px',
+                        borderRadius: 6,
+                        fontSize: 12
+                      }}
+                    >
+                      <div>
+                        <span style={{ color: 'var(--texto-tenue)' }}>Llaves entregadas: </span>
+                        <strong>{rh.cantidadLlavesEntregadas}</strong>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--texto-tenue)' }}>Vehículo: </span>
+                        <strong>{rh.placaVehiculo || 'Sin vehículo'}</strong>
+                        {rh.vehiculoDetalle ? ` (${rh.vehiculoDetalle})` : ''}
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--texto-tenue)' }}>Cochera: </span>
+                        <strong>{rh.espacioCochera || '-'}</strong>
+                      </div>
+                    </div>
+
+                    {rh.acompanantes.length > 0 && (
+                      <div style={{ paddingTop: 10, borderTop: '1px dashed var(--borde-suave)' }}>
+                        <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6, color: 'var(--texto-secundario)' }}>
+                          Acompañantes ({rh.acompanantes.length})
+                        </div>
+                        <div style={{ display: 'grid', gap: 6 }}>
+                          {rh.acompanantes.map((ac) => (
+                            <div
+                              key={ac.acompananteId}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 10,
+                                fontSize: 12.5,
+                                padding: '6px 10px',
+                                background: 'var(--fondo-sutil)',
+                                borderRadius: 6
+                              }}
+                            >
+                              <div>
+                                <strong>{ac.nombreCompleto}</strong>{' '}
+                                <span style={{ color: 'var(--texto-tenue)' }}>({ac.documento}) · Ingreso: {formatearFechaHora(ac.fechaIngreso)}</span>
+                              </div>
+                              {ac.fechaSalida ? (
+                                <span style={{ color: 'var(--texto-tenue)', fontSize: 12 }}>Salió: {formatearFechaHora(ac.fechaSalida)}</span>
+                              ) : (
+                                <button type="button" className="boton boton-secundario boton-pequeno" onClick={() => marcarSalidaAcompanante(ac.acompananteId)}>
+                                  Registrar Salida
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>
-
-                  <div style={{ fontSize: 12, color: 'var(--texto-secundario)', marginTop: 6 }}>
-                    Llaves entregadas: <strong>{rh.cantidadLlavesEntregadas}</strong> ·
-                    Vehículo: <strong>{rh.placaVehiculo || 'Sin vehículo'}</strong> {rh.vehiculoDetalle ? `(${rh.vehiculoDetalle})` : ''} ·
-                    Cochera: <strong>{rh.espacioCochera || '-'}</strong>
-                  </div>
-
-                  {rh.acompanantes.length > 0 && (
-                    <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed var(--borde-suave)' }}>
-                      <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Acompañantes:</div>
-                      {rh.acompanantes.map((ac) => (
-                        <div key={ac.acompananteId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 3 }}>
-                          <span>{ac.nombreCompleto} ({ac.documento}) — Ingreso: {formatearFechaHora(ac.fechaIngreso)}</span>
-                          {ac.fechaSalida ? (
-                            <span style={{ color: 'var(--texto-tenue)' }}>Salió: {formatearFechaHora(ac.fechaSalida)}</span>
-                          ) : (
-                            <button type="button" className="boton boton-secundario boton-pequeno" onClick={() => marcarSalidaAcompanante(ac.acompananteId)}>
-                              Registrar Salida
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
         )}
       </ModalBase>
 
-      {/* Modal Room Move */}
-      <ModalBase abierto={!!modalRoomMove} titulo="Cambio de Habitación (Room Move)" alCerrar={() => setModalRoomMove(null)}>
+      {/* Modal Cambiar de Habitación */}
+      <ModalBase abierto={!!modalRoomMove} titulo="Cambiar de Habitación" alCerrar={() => setModalRoomMove(null)}>
         {modalRoomMove && (
           <form onSubmit={confirmarRoomMove}>
             <div className="campo-grupo">
@@ -961,7 +1211,8 @@ export default function RackHotelero() {
                 value={modalRoomMove.nuevaHabitacionId}
                 onChange={(e) => {
                   const hab = rack?.habitaciones?.find((h) => h.habitacionId === Number(e.target.value));
-                  setModalRoomMove({ ...modalRoomMove, nuevaHabitacionId: e.target.value, nuevoPrecioPactado: hab?.precioBaseNoche || modalRoomMove.nuevoPrecioPactado });
+                  const tHab = tarifas.find((t) => t.tipoHabitacionId === hab?.tipoHabitacionId);
+                  setModalRoomMove({ ...modalRoomMove, nuevaHabitacionId: e.target.value, nuevoPrecioPactado: tHab?.precio || modalRoomMove.nuevoPrecioPactado });
                 }}
                 required
               >

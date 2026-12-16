@@ -401,4 +401,9 @@ public class ReportesControlador : ControllerBase
     [Authorize(Roles = "ADMINISTRADOR,RECEPCIONISTA")]
     public async Task<IActionResult> LibroHuespedes([FromQuery] DateTime? inicio = null, [FromQuery] DateTime? fin = null, [FromQuery] string? origen = "TODOS")
         => Ok(await _servicioReportes.ObtenerLibroHuespedesAsync(inicio ?? DateTime.Today.AddDays(-30), fin ?? DateTime.Today, origen));
+
+    [HttpGet("historial-habitaciones")]
+    [Authorize(Roles = "ADMINISTRADOR,RECEPCIONISTA")]
+    public async Task<IActionResult> HistorialHabitaciones([FromQuery] DateTime? inicio = null, [FromQuery] DateTime? fin = null, [FromQuery] int? habitacionId = null)
+        => Ok(await _servicioReportes.ObtenerHistorialHabitacionesUsadasAsync(inicio ?? DateTime.Today.AddDays(-30), fin ?? DateTime.Today, habitacionId));
 }

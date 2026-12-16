@@ -83,6 +83,143 @@ public class ReservasControlador : ControllerBase
         });
     }
 
+    [HttpGet("resumen-mensual")]
+    public async Task<IActionResult> ObtenerResumenMensual([FromQuery] int? anio = null, [FromQuery] int? mes = null)
+    {
+        var anioReal = anio ?? DateTime.Today.Year;
+        var mesReal = Math.Clamp(mes ?? DateTime.Today.Month, 1, 12);
+        var inicioMes = new DateTime(anioReal, mesReal, 1);
+        var finMes = inicioMes.AddMonths(1);
+        var diasEnMes = DateTime.DaysInMonth(anioReal, mesReal);
+
+        var habitaciones = await _contexto.Habitaciones
+            .Include(h => h.TipoHabitacion)
+            .Where(h => h.Activo)
+            .OrderBy(h => h.Piso).ThenBy(h => h.Numero)
+            .ToListAsync();
+
+        var reservasMes = await _contexto.Reservas
+            .Include(r => r.HabitacionesAsignadas).ThenInclude(rh => rh.Tarifa)
+            .Where(r => r.FechaEntradaProgramada < finMes && r.FechaSalidaProgramada > inicioMes)
+            .ToListAsync();
+
+        var asignacionesValidas = reservasMes
+            .Where(r => r.Estado != "CANCELADA" && r.Estado != "NO_SHOW")
+            .SelectMany(r => r.HabitacionesAsignadas
+                .Where(rh => rh.Estado != "CANCELADA" && rh.FechaInicio < finMes && rh.FechaFin > inicioMes)
+                .Select(rh => new { Reserva = r, Asignacion = rh }))
+            .ToList();
+
+        var totalHabitacionesActivas = habitaciones.Count(h => h.EstadoOperativo != "BLOQUEADA");
+        var dias = new List<object>();
+
+        for (var d = 1; d <= diasEnMes; d++)
+        {
+            var dia = new DateTime(anioReal, mesReal, d);
+            var diaSig = dia.AddDays(1);
+
+            var ocupadasDia = asignacionesValidas
+                .Where(x => x.Asignacion.FechaInicio < diaSig && x.Asignacion.FechaFin > dia)
+                .Select(x => x.Asignacion.HabitacionId)
+                .Distinct()
+                .Count();
+
+            var llegadas = reservasMes.Count(r =>
+                r.Estado != "CANCELADA" && r.Estado != "NO_SHOW" && r.FechaEntradaProgramada.Date == dia);
+
+            var salidas = reservasMes.Count(r =>
+                r.Estado != "CANCELADA" && r.Estado != "NO_SHOW" && r.FechaSalidaProgramada.Date == dia);
+
+            var pct = totalHabitacionesActivas > 0
+                ? Math.Round((decimal)ocupadasDia / totalHabitacionesActivas * 100m, 1)
+                : 0m;
+
+            dias.Add(new
+            {
+                Fecha = dia.ToString("yyyy-MM-dd"),
+                Dia = d,
+                HabitacionesOcupadas = ocupadasDia,
+                TotalHabitaciones = totalHabitacionesActivas,
+                PorcentajeOcupacion = Math.Min(100m, pct),
+                Llegadas = llegadas,
+                Salidas = salidas
+            });
+        }
+
+        var porHabitacion = habitaciones.Select(h =>
+        {
+            var asigHab = asignacionesValidas.Where(x => x.Asignacion.HabitacionId == h.HabitacionId).ToList();
+            var diasOcupados = 0;
+            for (var d = 1; d <= diasEnMes; d++)
+            {
+                var dia = new DateTime(anioReal, mesReal, d);
+                var diaSig = dia.AddDays(1);
+                if (asigHab.Any(x => x.Asignacion.FechaInicio < diaSig && x.Asignacion.FechaFin > dia))
+                    diasOcupados++;
+            }
+
+            decimal ingresoEst = 0m;
+            foreach (var item in asigHab)
+            {
+                var rh = item.Asignacion;
+                if (rh.Tarifa != null && rh.Tarifa.Modalidad == "HORAS")
+                {
+                    ingresoEst += rh.PrecioPactado;
+                }
+                else
+                {
+                    var ini = rh.FechaInicio.Date < inicioMes ? inicioMes : rh.FechaInicio.Date;
+                    var end = rh.FechaFin.Date > finMes ? finMes : rh.FechaFin.Date;
+                    var noches = Math.Max(1, (int)(end - ini).TotalDays);
+                    ingresoEst += noches * rh.PrecioPactado;
+                }
+            }
+
+            return new
+            {
+                h.HabitacionId,
+                h.Numero,
+                TipoNombre = h.TipoHabitacion?.Nombre ?? "",
+                h.Piso,
+                DiasOcupados = diasOcupados,
+                PorcentajeOcupacion = Math.Round((decimal)diasOcupados / diasEnMes * 100m, 1),
+                CantidadEstadias = asigHab.Count,
+                IngresoEstimado = Math.Round(ingresoEst, 2)
+            };
+        }).ToList();
+
+        var totalNochesDisponibles = Math.Max(1, totalHabitacionesActivas * diasEnMes);
+        var totalDiasOcupados = porHabitacion.Sum(p => p.DiasOcupados);
+        var ocupacionMensual = totalHabitacionesActivas > 0
+            ? Math.Round((decimal)totalDiasOcupados / totalNochesDisponibles * 100m, 1)
+            : 0m;
+
+        return Ok(new
+        {
+            Anio = anioReal,
+            Mes = mesReal,
+            DiasEnMes = diasEnMes,
+            Totales = new
+            {
+                TotalReservas = reservasMes.Count,
+                Confirmadas = reservasMes.Count(r => r.Estado == "CONFIRMADA" || r.Estado == "PENDIENTE"),
+                EnCasa = reservasMes.Count(r => r.Estado == "EN_CASA"),
+                CheckOut = reservasMes.Count(r => r.Estado == "CHECK_OUT"),
+                Canceladas = reservasMes.Count(r => r.Estado == "CANCELADA" || r.Estado == "NO_SHOW"),
+                PorcentajeOcupacion = Math.Min(100m, ocupacionMensual),
+                IngresoEstimado = Math.Round(porHabitacion.Sum(p => p.IngresoEstimado), 2),
+                TotalHabitacionesActivas = totalHabitacionesActivas
+            },
+            PorCanal = reservasMes
+                .Where(r => r.Estado != "CANCELADA" && r.Estado != "NO_SHOW")
+                .GroupBy(r => r.Canal)
+                .Select(g => new { Canal = g.Key, Cantidad = g.Count() })
+                .ToList(),
+            Dias = dias,
+            PorHabitacion = porHabitacion
+        });
+    }
+
     [HttpGet]
     public async Task<IActionResult> Listar([FromQuery] string? estado = null, [FromQuery] string? buscar = null)
     {

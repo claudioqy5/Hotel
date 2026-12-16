@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Edit2, Trash2, BedDouble } from 'lucide-react';
+import { Plus, Edit2, Trash2, BedDouble, Lock, Users } from 'lucide-react';
 import { api } from '../servicios/clienteApi';
 import { usarAutenticacion } from '../contextos/ContextoAutenticacion';
 import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import InsigniaEstado from '../componentes/InsigniaEstado';
 import ModalBase from '../componentes/ModalBase';
-import { formatearFecha, formatearMoneda } from '../utilidades/formato';
+import { formatearFecha, formatearFechaHora, formatearMoneda } from '../utilidades/formato';
+import './Habitaciones.css';
 
 export default function Habitaciones() {
   const { usuario } = usarAutenticacion();
@@ -19,9 +20,11 @@ export default function Habitaciones() {
   const [tarifas, setTarifas] = useState([]);
   const [filtroPiso, setFiltroPiso] = useState('');
   const [filtroLimpieza, setFiltroLimpieza] = useState('');
+  const [filtroOperativo, setFiltroOperativo] = useState('');
+  const [tipoFiltroTarifas, setTipoFiltroTarifas] = useState(null);
 
-  const [modalTipo, setModalTipo] = useState(null);
   const [modalHab, setModalHab] = useState(null);
+  const [modalTipo, setModalTipo] = useState(null);
   const [modalTarifa, setModalTarifa] = useState(null);
 
   const cargarTodo = async () => {
@@ -43,30 +46,9 @@ export default function Habitaciones() {
     cargarTodo();
   }, []);
 
-  const abrirNuevoTipo = () => {
-    setModalTipo({
-      nombre: '',
-      descripcion: '',
-      capacidadAdultos: 2,
-      capacidadNinos: 0,
-      precioBaseNoche: 150,
-      activo: true,
-      bloquesIniciales: [
-        { horas: 4, activo: false, precio: '' },
-        { horas: 12, activo: false, precio: '' },
-        { horas: 24, activo: false, precio: '' }
-      ]
-    });
-  };
-
   const abrirNuevaHabitacion = () => {
-    if (tipos.length === 0) {
-      error('Primero debes crear al menos un Tipo de Habitación (ej. Simple, Doble, Suite).');
-      abrirNuevoTipo();
-      return;
-    }
     setModalHab({
-      tipoHabitacionId: tipos[0].tipoHabitacionId,
+      tipoHabitacionId: tipos[0]?.tipoHabitacionId || '',
       numero: '',
       piso: 1,
       notas: '',
@@ -74,20 +56,29 @@ export default function Habitaciones() {
     });
   };
 
+  const abrirNuevoTipo = () => {
+    setModalTipo({
+      nombre: '',
+      descripcion: '',
+      capacidadAdultos: 2,
+      capacidadNinos: 0,
+      precioBaseNoche: 0,
+      activo: true
+    });
+  };
+
+  const abrirEditarTipo = (tipo) => {
+    setModalTipo({ ...tipo });
+  };
+
   const abrirNuevaTarifa = (tipoIdPreseleccionado = null) => {
-    if (tipos.length === 0) {
-      error('Primero debes crear al menos un Tipo de Habitación.');
-      abrirNuevoTipo();
-      return;
-    }
-    const idTipo = tipoIdPreseleccionado || tipos[0].tipoHabitacionId;
-    const tipoObj = tipos.find((t) => t.tipoHabitacionId === idTipo);
+    const idTipo = tipoIdPreseleccionado || tipos[0]?.tipoHabitacionId || '';
     setModalTarifa({
       tipoHabitacionId: idTipo,
-      nombre: tipoObj ? `${tipoObj.nombre} 4 horas` : 'Bloque 4 horas',
+      nombre: '',
       modalidad: 'HORAS',
-      cantidadHoras: 4,
-      precio: 60,
+      cantidadHoras: '',
+      precio: '',
       fechaInicio: '',
       fechaFin: '',
       activo: true
@@ -122,30 +113,23 @@ export default function Habitaciones() {
         descripcion: modalTipo.descripcion,
         capacidadAdultos: Number(modalTipo.capacidadAdultos),
         capacidadNinos: Number(modalTipo.capacidadNinos),
-        precioBaseNoche: Number(modalTipo.precioBaseNoche),
+        precioBaseNoche: Number(modalTipo.precioBaseNoche || 0),
         activo: modalTipo.activo
       };
 
-      if (modalTipo.tipoHabitacionId) {
-        await api.actualizar(`/tipos-habitacion/${modalTipo.tipoHabitacionId}`, cuerpoTipo);
+      let tipoIdGuardado = modalTipo.tipoHabitacionId;
+      if (tipoIdGuardado) {
+        await api.actualizar(`/tipos-habitacion/${tipoIdGuardado}`, cuerpoTipo);
       } else {
         const tipoCreado = await api.enviar('/tipos-habitacion', cuerpoTipo);
-        const bloques = (modalTipo.bloquesIniciales || []).filter((b) => b.activo && Number(b.precio) > 0);
-        for (const b of bloques) {
-          await api.enviar('/tarifas', {
-            tipoHabitacionId: tipoCreado.tipoHabitacionId,
-            nombre: `${cuerpoTipo.nombre.trim()} ${b.horas} horas`,
-            modalidad: 'HORAS',
-            cantidadHoras: b.horas,
-            precio: Number(b.precio),
-            fechaInicio: null,
-            fechaFin: null,
-            activo: true
-          });
-        }
+        tipoIdGuardado = tipoCreado.tipoHabitacionId;
       }
+
       exito('Tipo de habitación guardado.');
       setModalTipo(null);
+
+      // Si el modal de Habitación está abierto, selecciona el tipo recién creado
+      setModalHab((prev) => (prev ? { ...prev, tipoHabitacionId: tipoIdGuardado } : prev));
       cargarTodo();
     } catch (err) {
       error(err.message);
@@ -165,11 +149,20 @@ export default function Habitaciones() {
 
   const guardarHabitacion = async (e) => {
     e.preventDefault();
+    if (!modalHab.tipoHabitacionId) {
+      error('Selecciona o crea un Tipo de Habitación primero.');
+      return;
+    }
     try {
+      const cuerpo = {
+        ...modalHab,
+        tipoHabitacionId: Number(modalHab.tipoHabitacionId),
+        piso: Number(modalHab.piso)
+      };
       if (modalHab.habitacionId) {
-        await api.actualizar(`/habitaciones/${modalHab.habitacionId}`, modalHab);
+        await api.actualizar(`/habitaciones/${modalHab.habitacionId}`, cuerpo);
       } else {
-        await api.enviar('/habitaciones', modalHab);
+        await api.enviar('/habitaciones', cuerpo);
       }
       exito('Habitación guardada.');
       setModalHab(null);
@@ -193,9 +186,19 @@ export default function Habitaciones() {
   const guardarTarifa = async (e) => {
     e.preventDefault();
     try {
+      const tipoIdNum = Number(modalTarifa.tipoHabitacionId);
+      const tipoObj = tipos.find((t) => t.tipoHabitacionId === tipoIdNum);
+      const horasNum = modalTarifa.modalidad === 'HORAS' ? Number(modalTarifa.cantidadHoras || 1) : null;
+      const nombreGenerado = `${tipoObj?.nombre || 'Tarifa'} · ${
+        modalTarifa.modalidad === 'HORAS' ? `${horasNum} horas` : 'Por Noche'
+      }`;
+
       const payload = {
         ...modalTarifa,
-        cantidadHoras: modalTarifa.modalidad === 'HORAS' ? Number(modalTarifa.cantidadHoras || 3) : null,
+        tipoHabitacionId: tipoIdNum,
+        nombre: nombreGenerado,
+        cantidadHoras: horasNum,
+        precio: Number(modalTarifa.precio),
         fechaInicio: modalTarifa.fechaInicio || null,
         fechaFin: modalTarifa.fechaFin || null
       };
@@ -213,7 +216,8 @@ export default function Habitaciones() {
   };
 
   const eliminarTarifa = async (tarifa) => {
-    if (!window.confirm(`¿Eliminar la tarifa "${tarifa.nombre}"?`)) return;
+    const desc = `${tarifa.tipoNombre || ''} ${tarifa.modalidad === 'HORAS' ? `${tarifa.cantidadHoras}h` : 'Por Noche'}`.trim();
+    if (!window.confirm(`¿Eliminar la tarifa (${desc})?`)) return;
     try {
       await api.eliminar(`/tarifas/${tarifa.tarifaId}`);
       exito('Tarifa eliminada.');
@@ -227,8 +231,23 @@ export default function Habitaciones() {
   const habitacionesFiltradas = habitaciones.filter((h) => {
     if (filtroPiso && String(h.piso) !== filtroPiso) return false;
     if (filtroLimpieza && h.estadoLimpieza !== filtroLimpieza) return false;
+    if (filtroOperativo && h.estadoOperativo !== filtroOperativo) return false;
     return true;
   });
+
+  const tipoSeleccionadoHab = modalHab?.tipoHabitacionId
+    ? tipos.find((t) => t.tipoHabitacionId === Number(modalHab.tipoHabitacionId))
+    : null;
+  const tarifasDelTipoEnHab = modalHab?.tipoHabitacionId
+    ? tarifas.filter((t) => t.tipoHabitacionId === Number(modalHab.tipoHabitacionId))
+    : [];
+
+  const tipoSeleccionadoFiltro = tipoFiltroTarifas
+    ? tipos.find((t) => t.tipoHabitacionId === tipoFiltroTarifas)
+    : null;
+  const tarifasFiltradas = tipoFiltroTarifas
+    ? tarifas.filter((ta) => ta.tipoHabitacionId === tipoFiltroTarifas)
+    : tarifas;
 
   return (
     <div>
@@ -239,28 +258,20 @@ export default function Habitaciones() {
           </button>
           {esRecepcionOAdmin && (
             <>
-              <button type="button" className={`pestana ${pestana === 'catalogo' ? 'activa' : ''}`} onClick={() => setPestana('catalogo')}>
-                Catálogo y Tipos ({habitaciones.length})
+              <button type="button" className={`pestana ${pestana === 'lista' ? 'activa' : ''}`} onClick={() => setPestana('lista')}>
+                Lista de Habitaciones ({habitaciones.length})
               </button>
-              <button type="button" className={`pestana ${pestana === 'tarifas' ? 'activa' : ''}`} onClick={() => setPestana('tarifas')}>
-                Tarifas y Modalidades ({tarifas.length})
+              <button type="button" className={`pestana ${pestana === 'tiposTarifas' ? 'activa' : ''}`} onClick={() => setPestana('tiposTarifas')}>
+                Tipos y Tarifas ({tipos.length})
               </button>
             </>
           )}
         </div>
 
         {esAdmin && (
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" className="boton boton-secundario" onClick={abrirNuevoTipo}>
-              <Plus size={15} /> Nuevo Tipo
-            </button>
-            <button type="button" className="boton boton-primario" onClick={abrirNuevaHabitacion}>
-              <Plus size={15} /> Nueva Habitación
-            </button>
-            <button type="button" className="boton boton-acento" onClick={() => abrirNuevaTarifa()}>
-              <Plus size={15} /> Nueva Tarifa
-            </button>
-          </div>
+          <button type="button" className="boton boton-primario" onClick={abrirNuevaHabitacion}>
+            <Plus size={15} /> Nueva Habitación
+          </button>
         )}
       </div>
 
@@ -284,6 +295,16 @@ export default function Habitaciones() {
                 <option value="MANTENIMIENTO">Mantenimiento</option>
               </select>
             </div>
+            <div className="campo-grupo" style={{ marginBottom: 0, width: 205 }}>
+              <label className="campo-etiqueta">Ocupación</label>
+              <select className="campo-seleccion" value={filtroOperativo} onChange={(e) => setFiltroOperativo(e.target.value)}>
+                <option value="">Todas las habitaciones</option>
+                <option value="OCUPADA">Con Clientes (Ocupadas)</option>
+                <option value="DISPONIBLE">Disponibles</option>
+                <option value="RESERVADA">Reservadas</option>
+                <option value="BLOQUEADA">Bloqueadas</option>
+              </select>
+            </div>
           </div>
 
           {habitaciones.length === 0 ? (
@@ -292,18 +313,13 @@ export default function Habitaciones() {
               <h3 style={{ margin: '0 0 6px', color: 'var(--color-primario)' }}>No hay habitaciones registradas</h3>
               <p style={{ margin: '0 0 16px', color: 'var(--texto-tenue)' }}>
                 {esAdmin
-                  ? 'Crea primero al menos un Tipo de Habitación (ej. Simple, Doble, Matrimonial) y luego agrega tus habitaciones.'
+                  ? 'Haz clic en "Nueva Habitación" para registrar tu primera habitación y configurar su tipo y tarifas.'
                   : 'El administrador aún no ha registrado habitaciones en el sistema.'}
               </p>
               {esAdmin && (
-                <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <button type="button" className="boton boton-secundario" onClick={abrirNuevoTipo}>
-                    <Plus size={15} /> 1. Crear Tipo de Habitación
-                  </button>
-                  <button type="button" className="boton boton-primario" onClick={abrirNuevaHabitacion}>
-                    <Plus size={15} /> 2. Crear Habitación
-                  </button>
-                </div>
+                <button type="button" className="boton boton-primario" onClick={abrirNuevaHabitacion}>
+                  <Plus size={15} /> Nueva Habitación
+                </button>
               )}
             </div>
           ) : (
@@ -312,7 +328,7 @@ export default function Habitaciones() {
                 <div key={h.habitacionId} className={`tarjeta-habitacion estado-${h.estadoOperativo}`} style={{ opacity: h.activo ? 1 : 0.6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                     <div>
-                      <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--color-primario)' }}>
+                      <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--texto-principal)' }}>
                         Hab. {h.numero} {!h.activo && <span style={{ fontSize: 11, color: 'var(--peligro)' }}>(Inactiva)</span>}
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--texto-tenue)' }}>
@@ -320,21 +336,54 @@ export default function Habitaciones() {
                       </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <div style={{ fontWeight: 700, color: 'var(--color-acento)' }} className="numeros-tabulares">
-                        {formatearMoneda(h.precioBaseNoche)}
-                      </div>
-                      {esAdmin && (
-                        <button type="button" className="boton boton-secundario boton-pequeno" title="Editar habitación" onClick={() => setModalHab({ ...h })}>
-                          <Edit2 size={12} />
-                        </button>
+                      {h.estadoOperativo === 'OCUPADA' ? (
+                        <span className="insignia insignia-con-cliente" title="Habitación ocupada por cliente">
+                          <Lock size={11} /> Con cliente
+                        </span>
+                      ) : (
+                        esAdmin && (
+                          <button type="button" className="boton boton-secundario boton-pequeno" title="Editar habitación" onClick={() => setModalHab({ ...h })}>
+                            <Edit2 size={12} />
+                          </button>
+                        )
                       )}
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <InsigniaEstado valor={h.estadoOperativo} />
-                    <InsigniaEstado valor={h.estadoLimpieza} />
-                  </div>
+                  {!esRecepcionOAdmin && h.estadoOperativo !== 'OCUPADA' && (
+                    <div>
+                      <InsigniaEstado valor={h.estadoOperativo} />
+                    </div>
+                  )}
+
+                  {h.estadoOperativo === 'OCUPADA' && h.estadiaActual && (
+                    <div className="tarjeta-huesped-activo">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontWeight: 700, color: '#1e3a8a' }}>
+                        <Users size={13} />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {h.estadiaActual.huespedNombre}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 11.5, color: 'var(--texto-secundario)' }}>
+                        Salida: <strong>{formatearFechaHora(h.estadiaActual.fechaFin)}</strong>
+                        {h.estadiaActual.acompanantesCount > 0 ? ` · +${h.estadiaActual.acompanantesCount} acomp.` : ''}
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--texto-tenue)' }}>
+                        {h.estadiaActual.codigoReserva}{h.estadiaActual.esGrupal ? ' · Grupal' : ''}
+                      </div>
+                    </div>
+                  )}
+
+                  {h.estadoOperativo === 'RESERVADA' && h.estadiaActual && (
+                    <div className="tarjeta-huesped-reserva">
+                      <div style={{ fontWeight: 700, color: '#92400e', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        Reserva: {h.estadiaActual.huespedNombre}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: 'var(--texto-secundario)' }}>
+                        Llega: <strong>{formatearFechaHora(h.estadiaActual.fechaInicio)}</strong>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="campo-grupo" style={{ marginBottom: 0 }}>
                     <label className="campo-etiqueta">Limpieza</label>
@@ -371,13 +420,77 @@ export default function Habitaciones() {
         </div>
       )}
 
-      {pestana === 'catalogo' && (
-        <div className="grilla-2">
+      {pestana === 'lista' && (
+        <div className="tarjeta">
+          <div className="tarjeta-encabezado">
+            <h3 className="tarjeta-titulo">Todas las Habitaciones Registradas</h3>
+          </div>
+          <div className="contenedor-tabla">
+            <table className="tabla-datos">
+              <thead>
+                <tr>
+                  <th>Número</th>
+                  <th>Tipo</th>
+                  <th>Piso</th>
+                  <th>Estado Operativo</th>
+                  <th>Limpieza</th>
+                  <th>Notas</th>
+                  <th>Registro</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {habitaciones.length === 0 ? (
+                  <tr><td colSpan={8} style={{ color: 'var(--texto-tenue)', textAlign: 'center' }}>Sin habitaciones registradas</td></tr>
+                ) : habitaciones.map((h) => {
+                  const ocupada = h.estadoOperativo === 'OCUPADA';
+                  return (
+                    <tr key={h.habitacionId}>
+                      <td><strong>Hab. {h.numero}</strong></td>
+                      <td>{h.tipoNombre}</td>
+                      <td>Piso {h.piso}</td>
+                      <td><InsigniaEstado valor={h.estadoOperativo} /></td>
+                      <td><InsigniaEstado valor={h.estadoLimpieza} /></td>
+                      <td style={{ color: 'var(--texto-secundario)' }}>{h.notas || '-'}</td>
+                      <td>
+                        <span className={`insignia ${h.activo ? 'insignia-exito' : 'insignia-neutro'}`}>
+                          {h.activo ? 'ACTIVA' : 'INACTIVA'}
+                        </span>
+                      </td>
+                      <td>
+                        {esAdmin && (
+                          ocupada ? (
+                            <span className="insignia insignia-neutro" title="Libera la habitación para poder editarla">
+                              <Lock size={11} /> En estadía
+                            </span>
+                          ) : (
+                            <div style={{ display: 'flex', gap: 5 }}>
+                              <button type="button" className="boton boton-secundario boton-pequeno" title="Editar habitación" onClick={() => setModalHab({ ...h })}>
+                                <Edit2 size={13} />
+                              </button>
+                              <button type="button" className="boton boton-peligro boton-pequeno" title="Eliminar habitación" onClick={() => eliminarHabitacion(h)}>
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          )
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {pestana === 'tiposTarifas' && (
+        <div className="grilla-2" style={{ alignItems: 'start' }}>
           <div className="tarjeta">
             <div className="tarjeta-encabezado">
               <h3 className="tarjeta-titulo">Tipos de Habitación</h3>
               {esAdmin && (
-                <button type="button" className="boton boton-primario boton-pequeno" onClick={abrirNuevoTipo}>
+                <button type="button" className="boton boton-suave boton-pequeno" onClick={abrirNuevoTipo}>
                   <Plus size={14} /> Nuevo Tipo
                 </button>
               )}
@@ -388,7 +501,7 @@ export default function Habitaciones() {
                   <tr>
                     <th>Nombre</th>
                     <th>Capacidad</th>
-                    <th>Precio Base</th>
+                    <th>Tarifas</th>
                     <th>Estado</th>
                     <th></th>
                   </tr>
@@ -398,34 +511,43 @@ export default function Habitaciones() {
                     <tr><td colSpan={5} style={{ color: 'var(--texto-tenue)', textAlign: 'center' }}>Sin tipos registrados</td></tr>
                   ) : tipos.map((t) => {
                     const tarifasTipo = tarifas.filter((ta) => ta.tipoHabitacionId === t.tipoHabitacionId);
+                    const seleccionado = tipoFiltroTarifas === t.tipoHabitacionId;
                     return (
-                      <tr key={t.tipoHabitacionId}>
+                      <tr
+                        key={t.tipoHabitacionId}
+                        onClick={() => setTipoFiltroTarifas(seleccionado ? null : t.tipoHabitacionId)}
+                        style={{
+                          cursor: 'pointer',
+                          background: seleccionado ? 'var(--fondo-sutil)' : undefined
+                        }}
+                        title="Haz clic para filtrar sus tarifas a la derecha"
+                      >
                         <td>
                           <strong>{t.nombre}</strong>
                           <div style={{ fontSize: 11.5, color: 'var(--texto-tenue)' }}>{t.descripcion}</div>
-                          {tarifasTipo.length > 0 && (
-                            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+                        </td>
+                        <td>{t.capacidadAdultos} Ad. / {t.capacidadNinos} Ni.</td>
+                        <td>
+                          {tarifasTipo.length === 0 ? (
+                            <span style={{ fontSize: 12, color: 'var(--texto-tenue)' }}>Sin tarifas</span>
+                          ) : (
+                            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                               {tarifasTipo.map((ta) => (
                                 <span key={ta.tarifaId} className="insignia insignia-info">
-                                  {ta.modalidad === 'HORAS' ? `${ta.cantidadHoras}h` : ta.nombre}: {formatearMoneda(ta.precio)}
+                                  {ta.modalidad === 'HORAS' ? `${ta.cantidadHoras}h` : 'Noche'}
                                 </span>
                               ))}
                             </div>
                           )}
                         </td>
-                        <td>{t.capacidadAdultos} Ad. / {t.capacidadNinos} Ni.</td>
-                        <td className="numeros-tabulares"><strong>{formatearMoneda(t.precioBaseNoche)}</strong></td>
                         <td><span className={`insignia ${t.activo ? 'insignia-exito' : 'insignia-neutro'}`}>{t.activo ? 'ACTIVO' : 'INACTIVO'}</span></td>
-                        <td>
+                        <td onClick={(e) => e.stopPropagation()}>
                           {esAdmin && (
                             <div style={{ display: 'flex', gap: 5 }}>
-                              <button type="button" className="boton boton-acento boton-pequeno" title="Agregar tarifa a este tipo" onClick={() => abrirNuevaTarifa(t.tipoHabitacionId)}>
-                                <Plus size={13} />
-                              </button>
-                              <button type="button" className="boton boton-secundario boton-pequeno" onClick={() => setModalTipo({ ...t })}>
+                              <button type="button" className="boton boton-secundario boton-pequeno" title="Editar tipo" onClick={() => abrirEditarTipo(t)}>
                                 <Edit2 size={13} />
                               </button>
-                              <button type="button" className="boton boton-peligro boton-pequeno" onClick={() => eliminarTipo(t)}>
+                              <button type="button" className="boton boton-peligro boton-pequeno" title="Eliminar tipo" onClick={() => eliminarTipo(t)}>
                                 <Trash2 size={13} />
                               </button>
                             </div>
@@ -441,43 +563,63 @@ export default function Habitaciones() {
 
           <div className="tarjeta">
             <div className="tarjeta-encabezado">
-              <h3 className="tarjeta-titulo">Habitaciones Registradas</h3>
-              {esAdmin && (
-                <button type="button" className="boton boton-primario boton-pequeno" onClick={abrirNuevaHabitacion}>
-                  <Plus size={14} /> Nueva Habitación
-                </button>
-              )}
+              <h3 className="tarjeta-titulo">
+                Tarifas y Modalidades {tipoSeleccionadoFiltro ? `— ${tipoSeleccionadoFiltro.nombre}` : ''}
+              </h3>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {tipoFiltroTarifas && (
+                  <button type="button" className="boton boton-secundario boton-pequeno" onClick={() => setTipoFiltroTarifas(null)}>
+                    Ver todas
+                  </button>
+                )}
+                {esAdmin && tipos.length > 0 && (
+                  <button type="button" className="boton boton-primario boton-pequeno" onClick={() => abrirNuevaTarifa(tipoFiltroTarifas)}>
+                    <Plus size={14} /> Nueva Tarifa
+                  </button>
+                )}
+              </div>
             </div>
             <div className="contenedor-tabla">
               <table className="tabla-datos">
                 <thead>
                   <tr>
-                    <th>Número</th>
-                    <th>Tipo</th>
-                    <th>Piso</th>
+                    <th>Tipo Hab.</th>
+                    <th>Modalidad</th>
+                    <th>Vigencia</th>
+                    <th>Precio</th>
                     <th>Estado</th>
                     <th></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {habitaciones.length === 0 ? (
-                    <tr><td colSpan={5} style={{ color: 'var(--texto-tenue)', textAlign: 'center' }}>Sin habitaciones registradas</td></tr>
-                  ) : habitaciones.map((h) => (
-                    <tr key={h.habitacionId}>
+                  {tarifasFiltradas.length === 0 ? (
+                    <tr><td colSpan={6} style={{ color: 'var(--texto-tenue)', textAlign: 'center' }}>Sin tarifas registradas para esta selección</td></tr>
+                  ) : tarifasFiltradas.map((ta) => (
+                    <tr key={ta.tarifaId}>
+                      <td><strong>{ta.tipoNombre}</strong></td>
+                      <td>{ta.modalidad === 'HORAS' ? `${ta.cantidadHoras} horas` : 'Por Noche'}</td>
                       <td>
-                        <strong>{h.numero}</strong>
-                        {!h.activo && <div style={{ fontSize: 11, color: 'var(--peligro)' }}>Inactiva</div>}
+                        {ta.fechaInicio
+                          ? `${formatearFecha(ta.fechaInicio)} - ${formatearFecha(ta.fechaFin)}`
+                          : 'Permanente'}
                       </td>
-                      <td>{h.tipoNombre}</td>
-                      <td>Piso {h.piso}</td>
-                      <td><InsigniaEstado valor={h.estadoOperativo} /></td>
+                      <td className="numeros-tabulares"><strong>{formatearMoneda(ta.precio)}</strong></td>
+                      <td><span className={`insignia ${ta.activo ? 'insignia-exito' : 'insignia-neutro'}`}>{ta.activo ? 'ACTIVA' : 'INACTIVA'}</span></td>
                       <td>
                         {esAdmin && (
                           <div style={{ display: 'flex', gap: 5 }}>
-                            <button type="button" className="boton boton-secundario boton-pequeno" onClick={() => setModalHab({ ...h })}>
+                            <button
+                              type="button"
+                              className="boton boton-secundario boton-pequeno"
+                              onClick={() => setModalTarifa({
+                                ...ta,
+                                fechaInicio: ta.fechaInicio ? ta.fechaInicio.slice(0, 10) : '',
+                                fechaFin: ta.fechaFin ? ta.fechaFin.slice(0, 10) : ''
+                              })}
+                            >
                               <Edit2 size={13} />
                             </button>
-                            <button type="button" className="boton boton-peligro boton-pequeno" onClick={() => eliminarHabitacion(h)}>
+                            <button type="button" className="boton boton-peligro boton-pequeno" onClick={() => eliminarTarifa(ta)}>
                               <Trash2 size={13} />
                             </button>
                           </div>
@@ -492,220 +634,177 @@ export default function Habitaciones() {
         </div>
       )}
 
-      {pestana === 'tarifas' && (
-        <div className="tarjeta">
-          <div className="tarjeta-encabezado">
-            <h3 className="tarjeta-titulo">Tarifas por Noche, Temporada y Bloques de Horas</h3>
-            {esAdmin && (
-              <button type="button" className="boton boton-primario boton-pequeno" onClick={() => abrirNuevaTarifa()}>
-                <Plus size={14} /> Nueva Tarifa
-              </button>
-            )}
-          </div>
-          <div className="contenedor-tabla">
-            <table className="tabla-datos">
-              <thead>
-                <tr>
-                  <th>Nombre Tarifa</th>
-                  <th>Tipo Hab.</th>
-                  <th>Modalidad</th>
-                  <th>Vigencia</th>
-                  <th>Precio</th>
-                  <th>Estado</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {tarifas.length === 0 ? (
-                  <tr><td colSpan={7} style={{ color: 'var(--texto-tenue)', textAlign: 'center' }}>Sin tarifas registradas</td></tr>
-                ) : tarifas.map((ta) => (
-                  <tr key={ta.tarifaId}>
-                    <td><strong>{ta.nombre}</strong></td>
-                    <td>{ta.tipoNombre}</td>
-                    <td>{ta.modalidad === 'HORAS' ? `${ta.cantidadHoras} horas` : 'Por Noche'}</td>
-                    <td>{ta.fechaInicio ? `${formatearFecha(ta.fechaInicio)} - ${formatearFecha(ta.fechaFin)}` : 'Permanente'}</td>
-                    <td className="numeros-tabulares"><strong>{formatearMoneda(ta.precio)}</strong></td>
-                    <td><span className={`insignia ${ta.activo ? 'insignia-exito' : 'insignia-neutro'}`}>{ta.activo ? 'ACTIVA' : 'INACTIVA'}</span></td>
-                    <td>
-                      {esAdmin && (
-                        <div style={{ display: 'flex', gap: 5 }}>
-                          <button
-                            type="button"
-                            className="boton boton-secundario boton-pequeno"
-                            onClick={() => setModalTarifa({
-                              ...ta,
-                              fechaInicio: ta.fechaInicio ? ta.fechaInicio.slice(0, 10) : '',
-                              fechaFin: ta.fechaFin ? ta.fechaFin.slice(0, 10) : ''
-                            })}
-                          >
-                            <Edit2 size={13} />
-                          </button>
-                          <button type="button" className="boton boton-peligro boton-pequeno" onClick={() => eliminarTarifa(ta)}>
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      {/* 1. Modal Habitación (datos a la izquierda + gestión de tarifas del tipo al costado) */}
+      <ModalBase
+        abierto={!!modalHab}
+        titulo={modalHab?.habitacionId ? `Editar Habitación ${modalHab.numero}` : 'Nueva Habitación'}
+        alCerrar={() => setModalHab(null)}
+        grande
+      >
+        {modalHab && (
+          <form onSubmit={guardarHabitacion}>
+            <div className="grilla-2" style={{ alignItems: 'start', gap: 20 }}>
+              {/* Columna izquierda: Datos de la habitación */}
+              <div>
+                <div className="fila-formulario">
+                  <div className="campo-grupo">
+                    <label className="campo-etiqueta">Número</label>
+                    <input className="campo-entrada" placeholder="Ej. 101, 204-A" value={modalHab.numero} onChange={(e) => setModalHab({ ...modalHab, numero: e.target.value })} required />
+                  </div>
+                  <div className="campo-grupo">
+                    <label className="campo-etiqueta">Piso</label>
+                    <input type="number" className="campo-entrada" value={modalHab.piso} onChange={(e) => setModalHab({ ...modalHab, piso: Number(e.target.value) })} required />
+                  </div>
+                </div>
 
-      {/* Modal Tipo Habitación */}
-      <ModalBase abierto={!!modalTipo} titulo={modalTipo?.tipoHabitacionId ? 'Editar Tipo' : 'Nuevo Tipo de Habitación'} alCerrar={() => setModalTipo(null)}>
+                <div className="campo-grupo">
+                  <label className="campo-etiqueta">Tipo de Habitación</label>
+                  <select
+                    className="campo-seleccion"
+                    value={modalHab.tipoHabitacionId}
+                    onChange={(e) => setModalHab({ ...modalHab, tipoHabitacionId: Number(e.target.value) })}
+                    required
+                  >
+                    {tipos.length === 0 ? (
+                      <option value="">Sin tipos registrados — créalos en Catálogo y Tipos</option>
+                    ) : (
+                      tipos.map((t) => (
+                        <option key={t.tipoHabitacionId} value={t.tipoHabitacionId}>
+                          {t.nombre}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+
+                <div className="campo-grupo">
+                  <label className="campo-etiqueta">Notas</label>
+                  <input className="campo-entrada" placeholder="Ej. Vista exterior, cama King" value={modalHab.notas || ''} onChange={(e) => setModalHab({ ...modalHab, notas: e.target.value })} />
+                </div>
+
+                <label style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 8, fontSize: 13 }}>
+                  <input type="checkbox" checked={modalHab.activo} onChange={(e) => setModalHab({ ...modalHab, activo: e.target.checked })} />
+                  Habitación activa
+                </label>
+              </div>
+
+              {/* Columna derecha: Tarifas registradas del tipo seleccionado */}
+              <div style={{ padding: 14, background: 'var(--fondo-sutil)', borderRadius: 10, border: '1px solid var(--borde-suave)' }}>
+                <div style={{ marginBottom: 10 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--texto-principal)' }}>
+                    Tarifas registradas {tipoSeleccionadoHab ? `— ${tipoSeleccionadoHab.nombre}` : ''}
+                  </div>
+                  <div style={{ fontSize: 11.5, color: 'var(--texto-tenue)' }}>
+                    Precios disponibles para este tipo de habitación
+                  </div>
+                </div>
+
+                {!tipoSeleccionadoHab ? (
+                  <div style={{ fontSize: 12.5, color: 'var(--texto-tenue)', textAlign: 'center', padding: '18px 8px' }}>
+                    Selecciona un tipo de habitación para ver sus tarifas registradas.
+                  </div>
+                ) : tarifasDelTipoEnHab.length === 0 ? (
+                  <div style={{ fontSize: 12.5, color: 'var(--texto-tenue)', textAlign: 'center', padding: '18px 8px', background: '#fff', borderRadius: 8, border: '1px dashed var(--borde-medio)' }}>
+                    Este tipo aún no tiene tarifas registradas. Puedes crearlas en la pestaña Tarifas y Modalidades.
+                  </div>
+                ) : (
+                  <div style={{ display: 'grid', gap: 7, maxHeight: 240, overflowY: 'auto' }}>
+                    {tarifasDelTipoEnHab.map((ta) => (
+                      <div
+                        key={ta.tarifaId}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 8,
+                          background: '#fff',
+                          padding: '8px 12px',
+                          borderRadius: 8,
+                          border: '1px solid var(--borde-suave)',
+                          opacity: ta.activo ? 1 : 0.6
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, fontSize: 13 }}>
+                            {ta.modalidad === 'HORAS' ? `${ta.cantidadHoras} horas` : 'Por Noche'}
+                          </div>
+                          {(ta.fechaInicio || !ta.activo) && (
+                            <div style={{ fontSize: 11.5, color: 'var(--texto-tenue)' }}>
+                              {ta.fechaInicio ? `${formatearFecha(ta.fechaInicio)} - ${formatearFecha(ta.fechaFin)}` : ''}
+                              {!ta.activo ? ' · Inactiva' : ''}
+                            </div>
+                          )}
+                        </div>
+                        <strong className="numeros-tabulares" style={{ color: 'var(--texto-principal)', flexShrink: 0 }}>
+                          {formatearMoneda(ta.precio)}
+                        </strong>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 18, paddingTop: 12, borderTop: '1px solid var(--borde-suave)' }}>
+              <button type="button" className="boton boton-secundario" onClick={() => setModalHab(null)}>Cancelar</button>
+              <button type="submit" className="boton boton-primario">Guardar Habitación</button>
+            </div>
+          </form>
+        )}
+      </ModalBase>
+
+      {/* 2. Modal Tipo Habitación (solo datos del tipo, limpio y compacto) */}
+      <ModalBase
+        abierto={!!modalTipo}
+        titulo={modalTipo?.tipoHabitacionId ? `Editar Tipo: ${modalTipo.nombre}` : 'Nuevo Tipo de Habitación'}
+        alCerrar={() => setModalTipo(null)}
+      >
         {modalTipo && (
           <form onSubmit={guardarTipo}>
             <div className="campo-grupo">
-              <label className="campo-etiqueta">Nombre</label>
-              <input className="campo-entrada" placeholder="Ej. Simple, Doble, Matrimonial, Suite" value={modalTipo.nombre} onChange={(e) => setModalTipo({ ...modalTipo, nombre: e.target.value })} required />
+              <label className="campo-etiqueta">Nombre del Tipo</label>
+              <input
+                className="campo-entrada"
+                placeholder="Ej. Simple, Doble, Matrimonial, Suite"
+                value={modalTipo.nombre}
+                onChange={(e) => setModalTipo({ ...modalTipo, nombre: e.target.value })}
+                required
+              />
             </div>
-            <div className="campo-grupo">
-              <label className="campo-etiqueta">Descripción</label>
-              <textarea className="campo-area" rows={2} value={modalTipo.descripcion || ''} onChange={(e) => setModalTipo({ ...modalTipo, descripcion: e.target.value })} />
-            </div>
+
             <div className="fila-formulario">
               <div className="campo-grupo">
                 <label className="campo-etiqueta">Capacidad Adultos</label>
-                <input type="number" min="1" className="campo-entrada" value={modalTipo.capacidadAdultos} onChange={(e) => setModalTipo({ ...modalTipo, capacidadAdultos: Number(e.target.value) })} required />
+                <input type="number" min="1" className="campo-entrada" value={modalTipo.capacidadAdultos} onChange={(e) => setModalTipo({ ...modalTipo, capacidadAdultos: e.target.value })} required />
               </div>
               <div className="campo-grupo">
                 <label className="campo-etiqueta">Capacidad Niños</label>
-                <input type="number" min="0" className="campo-entrada" value={modalTipo.capacidadNinos} onChange={(e) => setModalTipo({ ...modalTipo, capacidadNinos: Number(e.target.value) })} required />
-              </div>
-              <div className="campo-grupo">
-                <label className="campo-etiqueta">Precio Base Noche</label>
-                <input type="number" step="0.01" min="0" className="campo-entrada" value={modalTipo.precioBaseNoche} onChange={(e) => setModalTipo({ ...modalTipo, precioBaseNoche: Number(e.target.value) })} required />
+                <input type="number" min="0" className="campo-entrada" value={modalTipo.capacidadNinos} onChange={(e) => setModalTipo({ ...modalTipo, capacidadNinos: e.target.value })} required />
               </div>
             </div>
-            {!modalTipo.tipoHabitacionId && modalTipo.bloquesIniciales && (
-              <div style={{ padding: 10, background: 'var(--fondo-sutil)', borderRadius: 8, border: '1px solid var(--borde-suave)', marginBottom: 12 }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-primario)', marginBottom: 8 }}>
-                  Tarifas rápidas por bloques de horas (opcional)
-                </div>
-                {modalTipo.bloquesIniciales.map((b, idx) => (
-                  <div key={b.horas} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, width: 110, fontSize: 13 }}>
-                      <input
-                        type="checkbox"
-                        checked={b.activo}
-                        onChange={(e) => {
-                          const copia = [...modalTipo.bloquesIniciales];
-                          copia[idx] = { ...copia[idx], activo: e.target.checked };
-                          setModalTipo({ ...modalTipo, bloquesIniciales: copia });
-                        }}
-                      />
-                      {b.horas} horas
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      placeholder={`Precio ${b.horas}h`}
-                      className="campo-entrada"
-                      style={{ maxWidth: 150, padding: '5px 8px' }}
-                      disabled={!b.activo}
-                      value={b.precio}
-                      onChange={(e) => {
-                        const copia = [...modalTipo.bloquesIniciales];
-                        copia[idx] = { ...copia[idx], precio: e.target.value };
-                        setModalTipo({ ...modalTipo, bloquesIniciales: copia });
-                      }}
-                    />
-                  </div>
-                ))}
-              </div>
-            )}
-            <label style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 14, fontSize: 13 }}>
+
+            <div className="campo-grupo">
+              <label className="campo-etiqueta">Descripción</label>
+              <textarea className="campo-area" rows={2} placeholder="Características principales del tipo de habitación" value={modalTipo.descripcion || ''} onChange={(e) => setModalTipo({ ...modalTipo, descripcion: e.target.value })} />
+            </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 16, fontSize: 13 }}>
               <input type="checkbox" checked={modalTipo.activo} onChange={(e) => setModalTipo({ ...modalTipo, activo: e.target.checked })} />
               Tipo activo
             </label>
-            <button type="submit" className="boton boton-primario">Guardar Tipo</button>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="boton boton-secundario" onClick={() => setModalTipo(null)}>Cancelar</button>
+              <button type="submit" className="boton boton-primario">Guardar Tipo</button>
+            </div>
           </form>
         )}
       </ModalBase>
 
-      {/* Modal Habitación */}
-      <ModalBase abierto={!!modalHab} titulo={modalHab?.habitacionId ? 'Editar Habitación' : 'Nueva Habitación'} alCerrar={() => setModalHab(null)}>
-        {modalHab && (
-          <form onSubmit={guardarHabitacion}>
-            <div className="fila-formulario">
-              <div className="campo-grupo">
-                <label className="campo-etiqueta">Número</label>
-                <input className="campo-entrada" placeholder="Ej. 101, 204-A" value={modalHab.numero} onChange={(e) => setModalHab({ ...modalHab, numero: e.target.value })} required />
-              </div>
-              <div className="campo-grupo">
-                <label className="campo-etiqueta">Piso</label>
-                <input type="number" className="campo-entrada" value={modalHab.piso} onChange={(e) => setModalHab({ ...modalHab, piso: Number(e.target.value) })} required />
-              </div>
-            </div>
-            <div className="campo-grupo">
-              <label className="campo-etiqueta">Tipo de Habitación</label>
-              <select className="campo-seleccion" value={modalHab.tipoHabitacionId} onChange={(e) => setModalHab({ ...modalHab, tipoHabitacionId: Number(e.target.value) })} required>
-                {tipos.map((t) => <option key={t.tipoHabitacionId} value={t.tipoHabitacionId}>{t.nombre} ({formatearMoneda(t.precioBaseNoche)})</option>)}
-              </select>
-            </div>
-            <div className="campo-grupo">
-              <label className="campo-etiqueta">Notas</label>
-              <input className="campo-entrada" value={modalHab.notas || ''} onChange={(e) => setModalHab({ ...modalHab, notas: e.target.value })} />
-            </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 14, fontSize: 13 }}>
-              <input type="checkbox" checked={modalHab.activo} onChange={(e) => setModalHab({ ...modalHab, activo: e.target.checked })} />
-              Habitación activa
-            </label>
-            <button type="submit" className="boton boton-primario">Guardar Habitación</button>
-          </form>
-        )}
-      </ModalBase>
-
-      {/* Modal Tarifa */}
+      {/* 3. Modal Tarifa individual */}
       <ModalBase abierto={!!modalTarifa} titulo={modalTarifa?.tarifaId ? 'Editar Tarifa' : 'Nueva Tarifa'} alCerrar={() => setModalTarifa(null)}>
         {modalTarifa && (
           <form onSubmit={guardarTarifa}>
-            <div style={{ marginBottom: 12 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--texto-tenue)', marginBottom: 6 }}>Plantilla rápida:</div>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {[4, 12, 24].map((hrs) => (
-                  <button
-                    key={hrs}
-                    type="button"
-                    className="boton boton-secundario boton-pequeno"
-                    onClick={() => {
-                      const tObj = tipos.find((t) => t.tipoHabitacionId === Number(modalTarifa.tipoHabitacionId));
-                      setModalTarifa({
-                        ...modalTarifa,
-                        nombre: `${tObj ? tObj.nombre + ' ' : ''}${hrs} horas`,
-                        modalidad: 'HORAS',
-                        cantidadHoras: hrs
-                      });
-                    }}
-                  >
-                    Bloque {hrs}h
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className="boton boton-secundario boton-pequeno"
-                  onClick={() => {
-                    const tObj = tipos.find((t) => t.tipoHabitacionId === Number(modalTarifa.tipoHabitacionId));
-                    setModalTarifa({
-                      ...modalTarifa,
-                      nombre: `${tObj ? tObj.nombre + ' ' : ''}Temporada / Noche`,
-                      modalidad: 'NOCHE',
-                      cantidadHoras: null
-                    });
-                  }}
-                >
-                  Por Noche
-                </button>
-              </div>
-            </div>
-            <div className="campo-grupo">
-              <label className="campo-etiqueta">Nombre de la Tarifa</label>
-              <input className="campo-entrada" value={modalTarifa.nombre} onChange={(e) => setModalTarifa({ ...modalTarifa, nombre: e.target.value })} required />
-            </div>
             <div className="fila-formulario">
               <div className="campo-grupo">
                 <label className="campo-etiqueta">Tipo de Habitación</label>
@@ -725,12 +824,12 @@ export default function Habitaciones() {
               {modalTarifa.modalidad === 'HORAS' && (
                 <div className="campo-grupo">
                   <label className="campo-etiqueta">Cantidad de Horas</label>
-                  <input type="number" min="1" className="campo-entrada" value={modalTarifa.cantidadHoras || 3} onChange={(e) => setModalTarifa({ ...modalTarifa, cantidadHoras: Number(e.target.value) })} required />
+                  <input type="number" min="1" className="campo-entrada" value={modalTarifa.cantidadHoras || ''} onChange={(e) => setModalTarifa({ ...modalTarifa, cantidadHoras: Number(e.target.value) })} required />
                 </div>
               )}
               <div className="campo-grupo">
                 <label className="campo-etiqueta">Precio</label>
-                <input type="number" step="0.01" min="0" className="campo-entrada" value={modalTarifa.precio} onChange={(e) => setModalTarifa({ ...modalTarifa, precio: Number(e.target.value) })} required />
+                <input type="number" step="0.01" min="0" className="campo-entrada" value={modalTarifa.precio} onChange={(e) => setModalTarifa({ ...modalTarifa, precio: e.target.value })} required />
               </div>
             </div>
             <div className="fila-formulario">

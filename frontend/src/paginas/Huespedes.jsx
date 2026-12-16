@@ -4,6 +4,7 @@ import { api } from '../servicios/clienteApi';
 import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import ModalBase from '../componentes/ModalBase';
 import { formatearFecha } from '../utilidades/formato';
+import './Huespedes.css';
 
 const VACIO = {
   tipoDocumento: 'DNI',

@@ -140,9 +140,35 @@ public class HabitacionesControlador : ControllerBase
         if (!string.IsNullOrWhiteSpace(estadoOperativo)) q = q.Where(h => h.EstadoOperativo == estadoOperativo);
         if (!string.IsNullOrWhiteSpace(estadoLimpieza)) q = q.Where(h => h.EstadoLimpieza == estadoLimpieza);
 
-        var lista = await q
+        var habitaciones = await q
             .OrderBy(h => h.Piso).ThenBy(h => h.Numero)
-            .Select(h => new
+            .ToListAsync();
+
+        var ids = habitaciones.Select(h => h.HabitacionId).ToList();
+        var asignaciones = await _contexto.ReservaHabitaciones
+            .Include(rh => rh.Reserva).ThenInclude(r => r!.HuespedTitular)
+            .Include(rh => rh.Acompanantes)
+            .Where(rh => ids.Contains(rh.HabitacionId)
+                && rh.Estado == "ACTIVA"
+                && rh.Reserva != null
+                && (rh.Reserva.Estado == "EN_CASA" || rh.Reserva.Estado == "CONFIRMADA" || rh.Reserva.Estado == "PENDIENTE"))
+            .OrderBy(rh => rh.FechaInicio)
+            .ToListAsync();
+
+        var porHabitacion = asignaciones
+            .GroupBy(rh => rh.HabitacionId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.FirstOrDefault(x => x.Reserva!.Estado == "EN_CASA") ?? g.First()
+            );
+
+        var lista = habitaciones.Select(h =>
+        {
+            porHabitacion.TryGetValue(h.HabitacionId, out var rh);
+            var reserva = rh?.Reserva;
+            var titular = reserva?.HuespedTitular;
+
+            return new
             {
                 h.HabitacionId,
                 h.TipoHabitacionId,
@@ -155,9 +181,20 @@ public class HabitacionesControlador : ControllerBase
                 h.EstadoOperativo,
                 h.EstadoLimpieza,
                 h.Notas,
-                h.Activo
-            })
-            .ToListAsync();
+                h.Activo,
+                EstadiaActual = rh == null || reserva == null ? null : new
+                {
+                    reserva.ReservaId,
+                    reserva.CodigoReserva,
+                    EstadoReserva = reserva.Estado,
+                    HuespedNombre = titular != null ? $"{titular.Nombres} {titular.Apellidos}" : "Cliente",
+                    AcompanantesCount = rh.Acompanantes.Count(a => a.FechaSalida == null),
+                    FechaInicio = rh.FechaInicio,
+                    FechaFin = rh.FechaFin,
+                    reserva.EsReservaGrupal
+                }
+            };
+        });
 
         return Ok(lista);
     }
@@ -192,6 +229,9 @@ public class HabitacionesControlador : ControllerBase
         var hab = await _contexto.Habitaciones.FirstOrDefaultAsync(h => h.HabitacionId == id);
         if (hab == null) return NotFound(new { mensaje = "Habitación no encontrada." });
 
+        if (hab.EstadoOperativo == "OCUPADA")
+            return BadRequest(new { mensaje = "No se puede editar una habitación mientras esté ocupada. Libérala primero." });
+
         var numero = solicitud.Numero.Trim();
         if (await _contexto.Habitaciones.AnyAsync(h => h.HabitacionId != id && h.Numero == numero))
             return BadRequest(new { mensaje = "Ya existe otra habitación con ese número." });
@@ -211,6 +251,9 @@ public class HabitacionesControlador : ControllerBase
     {
         var hab = await _contexto.Habitaciones.FirstOrDefaultAsync(h => h.HabitacionId == id);
         if (hab == null) return NotFound(new { mensaje = "Habitación no encontrada." });
+
+        if (hab.EstadoOperativo == "OCUPADA")
+            return BadRequest(new { mensaje = "No se puede eliminar una habitación mientras esté ocupada." });
 
         var tieneHistorial = await _contexto.ReservaHabitaciones.AnyAsync(rh => rh.HabitacionId == id)
             || await _contexto.IncidenciasMantenimiento.AnyAsync(i => i.HabitacionId == id)

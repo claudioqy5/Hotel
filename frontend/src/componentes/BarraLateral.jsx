@@ -16,32 +16,34 @@ import {
 } from 'lucide-react';
 import { usarAutenticacion } from '../contextos/ContextoAutenticacion';
 import { tieneAcceso } from '../utilidades/formato';
+import logoHotel from '../recursos/logonavegador.jpg';
+import './BarraLateral.css';
 
 const GRUPOS_MENU = [
   {
     titulo: 'Operación Diaria',
     items: [
-      { ruta: '/', etiqueta: 'Panel del Día', icono: LayoutDashboard },
-      { ruta: '/rack', etiqueta: 'Rack y Reservas', icono: CalendarRange },
-      { ruta: '/habitaciones', etiqueta: 'Habitaciones y Tarifas', icono: BedDouble },
-      { ruta: '/huespedes', etiqueta: 'Huéspedes', icono: Users }
+      { ruta: '/', etiqueta: 'Resumen del Día', icono: LayoutDashboard },
+      { ruta: '/rack', etiqueta: 'Calendario y Reservas', icono: CalendarRange },
+      { ruta: '/habitaciones', etiqueta: 'Habitaciones y Precios', icono: BedDouble },
+      { ruta: '/huespedes', etiqueta: 'Clientes', icono: Users }
     ]
   },
   {
     titulo: 'Comercial y Caja',
     items: [
-      { ruta: '/punto-venta', etiqueta: 'Punto de Venta (POS)', icono: ShoppingBag },
-      { ruta: '/inventario', etiqueta: 'Inventario y Kardex', icono: Boxes },
-      { ruta: '/folios', etiqueta: 'Folios y Facturación', icono: Receipt },
+      { ruta: '/punto-venta', etiqueta: 'Ventas (Tienda)', icono: ShoppingBag },
+      { ruta: '/inventario', etiqueta: 'Productos y Almacén', icono: Boxes },
+      { ruta: '/folios', etiqueta: 'Cuentas y Cobros', icono: Receipt },
       { ruta: '/caja', etiqueta: 'Caja y Turnos', icono: Wallet }
     ]
   },
   {
     titulo: 'Control y Reportes',
     items: [
-      { ruta: '/operacion', etiqueta: 'Operación Interna', icono: Wrench },
-      { ruta: '/reportes', etiqueta: 'Reportes e Indicadores', icono: BarChart3 },
-      { ruta: '/seguridad', etiqueta: 'Usuarios y Auditoría', icono: ShieldCheck }
+      { ruta: '/operacion', etiqueta: 'Fallas y Notas', icono: Wrench },
+      { ruta: '/reportes', etiqueta: 'Reportes y Ganancias', icono: BarChart3 },
+      { ruta: '/seguridad', etiqueta: 'Usuarios y Registro', icono: ShieldCheck }
     ]
   }
 ];
@@ -53,9 +55,13 @@ export default function BarraLateral({ abiertaMovil, alCerrarMovil }) {
   return (
     <aside className={`barra-lateral ${abiertaMovil ? 'abierta-movil' : ''}`}>
       <div className="barra-marca">
-        <div className="barra-logo">HP</div>
+        <img
+          src={logoHotel}
+          alt="Logo Gran Hotel Imperial"
+          className="barra-logo barra-logo-imagen"
+        />
         <div>
-          <div className="barra-titulo">HotelPMS</div>
+          <div className="barra-titulo">Gran Hotel Imperial</div>
           <div className="barra-subtitulo">Gestión Hotelera</div>
         </div>
       </div>
@@ -90,16 +96,15 @@ export default function BarraLateral({ abiertaMovil, alCerrarMovil }) {
 
       <div className="barra-pie">
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 600, fontSize: 13, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--texto-principal)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {usuario?.nombres} {usuario?.apellidos}
           </div>
-          <div style={{ fontSize: 11, color: '#94a3b8' }}>{usuario?.rol}</div>
+          <div style={{ fontSize: 11, color: 'var(--texto-tenue)' }}>{usuario?.rol}</div>
         </div>
         <button
           type="button"
           onClick={cerrarSesion}
-          className="boton boton-pequeno"
-          style={{ background: 'rgba(255,255,255,0.1)', color: '#fff' }}
+          className="boton boton-secundario boton-pequeno"
           title="Cerrar sesión"
         >
           <LogOut size={15} />

@@ -20,17 +20,17 @@ import Reportes from './paginas/Reportes';
 import SeguridadAuditoria from './paginas/SeguridadAuditoria';
 
 const TITULOS_RUTAS = {
-  '/': 'Panel Operativo del Día',
-  '/rack': 'Rack Hotelero y Reservas',
-  '/habitaciones': 'Habitaciones, Estados y Tarifas',
-  '/huespedes': 'Directorio de Huéspedes',
-  '/punto-venta': 'Punto de Venta (POS)',
-  '/inventario': 'Inventario y Kardex',
-  '/folios': 'Folios, Pagos y Facturación',
-  '/caja': 'Caja por Turno y Caja Chica',
-  '/operacion': 'Operación Interna',
-  '/reportes': 'Reportes e Indicadores',
-  '/seguridad': 'Seguridad, Roles y Auditoría'
+  '/': 'Resumen del Día',
+  '/rack': 'Calendario y Reservas',
+  '/habitaciones': 'Habitaciones y Precios',
+  '/huespedes': 'Clientes',
+  '/punto-venta': 'Ventas (Tienda)',
+  '/inventario': 'Productos y Almacén',
+  '/folios': 'Cuentas y Cobros',
+  '/caja': 'Caja y Turnos',
+  '/operacion': 'Fallas, Notas y Objetos',
+  '/reportes': 'Reportes y Ganancias',
+  '/seguridad': 'Usuarios y Registro'
 };
 
 function DisenoConBarra({ children }) {
