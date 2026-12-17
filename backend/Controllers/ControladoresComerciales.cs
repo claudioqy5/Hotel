@@ -302,14 +302,18 @@ public class FoliosControlador : ControllerBase
 
         if (folio == null) return NotFound(new { mensaje = "Folio no encontrado." });
 
-        var cargos = await _contexto.FolioCargos
+        var cargosRaw = await _contexto.FolioCargos
             .Include(c => c.Usuario)
+            .Include(c => c.Comprobante)
             .Where(c => c.FolioId == id)
             .OrderBy(c => c.FechaCargo)
             .Select(c => new
             {
                 c.FolioCargoId,
                 c.ProductoId,
+                c.ComprobanteId,
+                ComprobanteSerie = c.Comprobante != null && c.Comprobante.Estado == "EMITIDO" ? c.Comprobante.Serie : null,
+                ComprobanteNumero = c.Comprobante != null && c.Comprobante.Estado == "EMITIDO" ? (int?)c.Comprobante.Numero : null,
                 c.TipoCargo,
                 c.Descripcion,
                 c.Cantidad,
@@ -321,6 +325,23 @@ public class FoliosControlador : ControllerBase
                 Usuario = c.Usuario != null ? $"{c.Usuario.Nombres} {c.Usuario.Apellidos}" : ""
             })
             .ToListAsync();
+
+        var cargos = cargosRaw.Select(c => new
+        {
+            c.FolioCargoId,
+            c.ProductoId,
+            ComprobanteId = c.ComprobanteNumero.HasValue ? c.ComprobanteId : null,
+            ComprobanteCodigo = c.ComprobanteNumero.HasValue ? $"{c.ComprobanteSerie}-{c.ComprobanteNumero.Value:D6}" : null,
+            c.TipoCargo,
+            c.Descripcion,
+            c.Cantidad,
+            c.PrecioUnitario,
+            c.Descuento,
+            c.Subtotal,
+            c.FechaCargo,
+            c.Anulado,
+            c.Usuario
+        }).ToList();
 
         var pagos = await _contexto.Pagos
             .Include(p => p.Usuario)
@@ -344,8 +365,35 @@ public class FoliosControlador : ControllerBase
             .ToListAsync();
 
         var comprobantes = await _contexto.Comprobantes
+            .Include(c => c.Cargos)
             .Where(c => c.FolioId == id)
             .OrderByDescending(c => c.FechaEmision)
+            .Select(c => new
+            {
+                c.ComprobanteId,
+                c.FolioId,
+                c.UsuarioId,
+                c.TipoComprobante,
+                c.Serie,
+                c.Numero,
+                c.DocumentoCliente,
+                c.NombreCliente,
+                c.Subtotal,
+                c.Impuesto,
+                c.Total,
+                c.Estado,
+                c.FechaEmision,
+                Items = c.Cargos.OrderBy(fc => fc.FechaCargo).Select(fc => new
+                {
+                    fc.FolioCargoId,
+                    fc.TipoCargo,
+                    fc.Descripcion,
+                    fc.Cantidad,
+                    fc.PrecioUnitario,
+                    fc.Descuento,
+                    Subtotal = (fc.Cantidad * fc.PrecioUnitario) - fc.Descuento
+                })
+            })
             .ToListAsync();
 
         return Ok(new
@@ -405,8 +453,33 @@ public class FoliosControlador : ControllerBase
     [HttpPost("{id:int}/comprobantes")]
     public async Task<IActionResult> EmitirComprobante(int id, [FromBody] SolicitudEmitirComprobante solicitud)
     {
-        var comprobante = await _servicioFolios.EmitirComprobanteAsync(id, User.ObtenerUsuarioId(), solicitud);
-        return Ok(comprobante);
+        var comp = await _servicioFolios.EmitirComprobanteAsync(id, User.ObtenerUsuarioId(), solicitud);
+        return Ok(new
+        {
+            comp.ComprobanteId,
+            comp.FolioId,
+            comp.UsuarioId,
+            comp.TipoComprobante,
+            comp.Serie,
+            comp.Numero,
+            comp.DocumentoCliente,
+            comp.NombreCliente,
+            comp.Subtotal,
+            comp.Impuesto,
+            comp.Total,
+            comp.Estado,
+            comp.FechaEmision,
+            Items = comp.Cargos.OrderBy(fc => fc.FechaCargo).Select(fc => new
+            {
+                fc.FolioCargoId,
+                fc.TipoCargo,
+                fc.Descripcion,
+                fc.Cantidad,
+                fc.PrecioUnitario,
+                fc.Descuento,
+                Subtotal = Math.Round((fc.Cantidad * fc.PrecioUnitario) - fc.Descuento, 2)
+            })
+        });
     }
 
     [HttpPost("{id:int}/cerrar")]
@@ -454,10 +527,39 @@ public class ComprobantesControlador : ControllerBase
     [HttpGet]
     public async Task<IActionResult> Listar([FromQuery] string? tipo = null)
     {
-        var q = _contexto.Comprobantes.AsQueryable();
+        var q = _contexto.Comprobantes.Include(c => c.Cargos).AsQueryable();
         if (!string.IsNullOrWhiteSpace(tipo)) q = q.Where(c => c.TipoComprobante == tipo);
 
-        var lista = await q.OrderByDescending(c => c.FechaEmision).Take(200).ToListAsync();
+        var lista = await q
+            .OrderByDescending(c => c.FechaEmision)
+            .Take(200)
+            .Select(c => new
+            {
+                c.ComprobanteId,
+                c.FolioId,
+                c.UsuarioId,
+                c.TipoComprobante,
+                c.Serie,
+                c.Numero,
+                c.DocumentoCliente,
+                c.NombreCliente,
+                c.Subtotal,
+                c.Impuesto,
+                c.Total,
+                c.Estado,
+                c.FechaEmision,
+                Items = c.Cargos.OrderBy(fc => fc.FechaCargo).Select(fc => new
+                {
+                    fc.FolioCargoId,
+                    fc.TipoCargo,
+                    fc.Descripcion,
+                    fc.Cantidad,
+                    fc.PrecioUnitario,
+                    fc.Descuento,
+                    Subtotal = (fc.Cantidad * fc.PrecioUnitario) - fc.Descuento
+                })
+            })
+            .ToListAsync();
         return Ok(lista);
     }
 

@@ -289,6 +289,10 @@ CREATE TABLE Comprobantes (
 );
 GO
 
+IF COL_LENGTH('dbo.FolioCargos', 'ComprobanteId') IS NULL
+    ALTER TABLE dbo.FolioCargos ADD ComprobanteId INT NULL FOREIGN KEY REFERENCES Comprobantes(ComprobanteId);
+GO
+
 -- Soporta pagos mixtos, multimoneda y número de operación
 IF OBJECT_ID('dbo.Pagos', 'U') IS NULL
 CREATE TABLE Pagos (

@@ -49,6 +49,36 @@ export default function ComprobanteImprimible({ comprobante, alCerrar }) {
 
         <hr style={{ border: 'none', borderTop: '1px dashed #cbd5e1', margin: '10px 0' }} />
 
+        {Array.isArray(comprobante.items) && comprobante.items.length > 0 && (
+          <>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid #cbd5e1', color: '#475569' }}>
+                  <th style={{ textAlign: 'left', paddingBottom: 4 }}>Cant.</th>
+                  <th style={{ textAlign: 'left', paddingBottom: 4 }}>Detalle</th>
+                  <th style={{ textAlign: 'right', paddingBottom: 4 }}>Importe</th>
+                </tr>
+              </thead>
+              <tbody>
+                {comprobante.items.map((item, idx) => (
+                  <tr key={item.folioCargoId || idx}>
+                    <td style={{ padding: '4px 6px 4px 0', verticalAlign: 'top' }} className="numeros-tabulares">
+                      {item.cantidad}
+                    </td>
+                    <td style={{ padding: '4px 6px 4px 0', verticalAlign: 'top' }}>
+                      {item.descripcion}
+                    </td>
+                    <td style={{ padding: '4px 0', textAlign: 'right', verticalAlign: 'top', whiteSpace: 'nowrap' }} className="numeros-tabulares">
+                      {formatearMoneda(item.subtotal)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <hr style={{ border: 'none', borderTop: '1px dashed #cbd5e1', margin: '10px 0' }} />
+          </>
+        )}
+
         <div style={{ display: 'grid', gap: 5, textAlign: 'right' }} className="numeros-tabulares">
           <div>Subtotal: <strong>{formatearMoneda(comprobante.subtotal)}</strong></div>
           <div>Impuesto (IGV): <strong>{formatearMoneda(comprobante.impuesto)}</strong></div>

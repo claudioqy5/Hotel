@@ -70,6 +70,80 @@ public class ServicioReservas
         return Math.Max(1, dias);
     }
 
+    private sealed record BloqueTarifaCalculada(Tarifa Tarifa, int Horas, int Cantidad, decimal Subtotal);
+
+    private static (int TotalHoras, decimal TotalPrecio, List<BloqueTarifaCalculada> Desglose) CalcularDesgloseTarifas(
+        DateTime inicio,
+        DateTime fin,
+        IEnumerable<Tarifa> tarifasTipo)
+    {
+        var diffHoras = (fin - inicio).TotalMinutes / 60.0;
+        if (diffHoras <= 0)
+            return (0, 0m, new List<BloqueTarifaCalculada>());
+
+        var totalHoras = Math.Max(1, (int)Math.Ceiling(diffHoras - 1e-6));
+
+        var listaActivas = tarifasTipo.Where(t => t.Activo).ToList();
+        var bloquesPorHoras = listaActivas
+            .Where(t => t.Modalidad == "HORAS" && t.CantidadHoras is > 0)
+            .GroupBy(t => t.CantidadHoras!.Value)
+            .Select(g => g.OrderBy(x => x.Precio).First())
+            .Select(t => (Tarifa: t, Horas: t.CantidadHoras!.Value))
+            .ToList();
+
+        if (!bloquesPorHoras.Any(b => b.Horas == 24))
+        {
+            var tarifaNoche = listaActivas
+                .Where(t => t.Modalidad == "NOCHE")
+                .OrderBy(t => t.Precio)
+                .FirstOrDefault();
+            if (tarifaNoche != null)
+                bloquesPorHoras.Add((tarifaNoche, 24));
+        }
+
+        if (bloquesPorHoras.Count == 0)
+            return (totalHoras, 0m, new List<BloqueTarifaCalculada>());
+
+        var ordenadosDesc = bloquesPorHoras.OrderByDescending(b => b.Horas).ToList();
+        var ordenadosAsc = bloquesPorHoras.OrderBy(b => b.Horas).ToList();
+        var conteos = new Dictionary<int, (Tarifa Tarifa, int Horas, int Cantidad)>();
+
+        var restante = totalHoras;
+        foreach (var bloque in ordenadosDesc)
+        {
+            var cant = restante / bloque.Horas;
+            if (cant > 0)
+            {
+                conteos[bloque.Horas] = (bloque.Tarifa, bloque.Horas, cant);
+                restante -= cant * bloque.Horas;
+            }
+        }
+
+        if (restante > 0)
+        {
+            var cobertura = ordenadosAsc.FirstOrDefault(b => b.Horas >= restante);
+            if (cobertura.Tarifa == null)
+                cobertura = ordenadosDesc[0];
+
+            if (conteos.TryGetValue(cobertura.Horas, out var existente))
+                conteos[cobertura.Horas] = (existente.Tarifa, existente.Horas, existente.Cantidad + 1);
+            else
+                conteos[cobertura.Horas] = (cobertura.Tarifa, cobertura.Horas, 1);
+        }
+
+        var desglose = conteos.Values
+            .OrderByDescending(x => x.Horas)
+            .Select(x => new BloqueTarifaCalculada(
+                x.Tarifa,
+                x.Horas,
+                x.Cantidad,
+                Math.Round(x.Tarifa.Precio * x.Cantidad, 2)))
+            .ToList();
+
+        var totalPrecio = Math.Round(desglose.Sum(d => d.Subtotal), 2);
+        return (totalHoras, totalPrecio, desglose);
+    }
+
     public async Task<Reserva> CrearReservaAsync(int usuarioId, SolicitudCrearReserva solicitud)
     {
         if (solicitud.Habitaciones == null || solicitud.Habitaciones.Count == 0)
@@ -123,6 +197,21 @@ public class ServicioReservas
 
         foreach (var item in solicitud.Habitaciones)
         {
+            var hab = await _contexto.Habitaciones.FirstAsync(h => h.HabitacionId == item.HabitacionId);
+            var precioFinal = item.PrecioPactado;
+
+            if (!item.TarifaId.HasValue && precioFinal <= 0)
+            {
+                var tarifasTipo = await _contexto.Tarifas
+                    .Where(t => t.TipoHabitacionId == hab.TipoHabitacionId && t.Activo)
+                    .ToListAsync();
+                var (_, totalCalculado, _) = CalcularDesgloseTarifas(
+                    solicitud.FechaEntradaProgramada,
+                    solicitud.FechaSalidaProgramada,
+                    tarifasTipo);
+                precioFinal = totalCalculado;
+            }
+
             var rh = new ReservaHabitacion
             {
                 ReservaId = reserva.ReservaId,
@@ -130,7 +219,7 @@ public class ServicioReservas
                 TarifaId = item.TarifaId,
                 FechaInicio = solicitud.FechaEntradaProgramada,
                 FechaFin = solicitud.FechaSalidaProgramada,
-                PrecioPactado = item.PrecioPactado,
+                PrecioPactado = precioFinal,
                 CantidadLlavesEntregadas = Math.Max(1, item.CantidadLlavesEntregadas),
                 PlacaVehiculo = item.PlacaVehiculo?.Trim().ToUpperInvariant(),
                 VehiculoDetalle = item.VehiculoDetalle?.Trim(),
@@ -139,11 +228,9 @@ public class ServicioReservas
             };
             _contexto.ReservaHabitaciones.Add(rh);
 
-            if (solicitud.FechaEntradaProgramada.Date <= DateTime.Today.AddDays(1))
+            if (solicitud.FechaEntradaProgramada.Date <= DateTime.Today.AddDays(1) && hab.EstadoOperativo == "DISPONIBLE")
             {
-                var hab = await _contexto.Habitaciones.FirstAsync(h => h.HabitacionId == item.HabitacionId);
-                if (hab.EstadoOperativo == "DISPONIBLE")
-                    hab.EstadoOperativo = "RESERVADA";
+                hab.EstadoOperativo = "RESERVADA";
             }
         }
 
@@ -207,6 +294,71 @@ public class ServicioReservas
         reserva.FechaCheckInReal = DateTime.Now;
         await _contexto.SaveChangesAsync();
 
+        var tiposIds = activas
+            .Where(rh => rh.Habitacion != null)
+            .Select(rh => rh.Habitacion!.TipoHabitacionId)
+            .Distinct()
+            .ToList();
+        var tarifasPorTipo = await _contexto.Tarifas
+            .Where(t => tiposIds.Contains(t.TipoHabitacionId) && t.Activo)
+            .ToListAsync();
+
+        async Task RegistrarCargosHospedajeAsync(int folioId, ReservaHabitacion rh)
+        {
+            if (rh.Tarifa != null)
+            {
+                var unidades = CalcularUnidadesTarifa(rh.FechaInicio, rh.FechaFin, rh.Tarifa);
+                var unidadTexto = rh.Tarifa.Modalidad == "HORAS"
+                    ? $"{rh.Tarifa.CantidadHoras ?? 0}h"
+                    : $"{unidades} noche(s)";
+
+                await _servicioFolios.AgregarCargoAsync(folioId, usuarioId, new SolicitudAgregarCargo(
+                    null,
+                    "HOSPEDAJE",
+                    $"Hospedaje Hab. {rh.Habitacion?.Numero} ({unidadTexto})",
+                    unidades,
+                    rh.PrecioPactado,
+                    0
+                ));
+                return;
+            }
+
+            var tarifasHab = rh.Habitacion == null
+                ? new List<Tarifa>()
+                : tarifasPorTipo.Where(t => t.TipoHabitacionId == rh.Habitacion.TipoHabitacionId).ToList();
+
+            var (totalHoras, totalCalculado, desglose) = CalcularDesgloseTarifas(rh.FechaInicio, rh.FechaFin, tarifasHab);
+            if (desglose.Count > 0 && Math.Abs(totalCalculado - rh.PrecioPactado) <= 0.01m)
+            {
+                foreach (var bloque in desglose)
+                {
+                    var etiqueta = bloque.Tarifa.Modalidad == "HORAS"
+                        ? $"{bloque.Horas} horas"
+                        : "Por Noche (24h)";
+
+                    await _servicioFolios.AgregarCargoAsync(folioId, usuarioId, new SolicitudAgregarCargo(
+                        null,
+                        "HOSPEDAJE",
+                        $"Hospedaje Hab. {rh.Habitacion?.Numero} · Tarifa {etiqueta}",
+                        bloque.Cantidad,
+                        bloque.Tarifa.Precio,
+                        0
+                    ));
+                }
+            }
+            else
+            {
+                await _servicioFolios.AgregarCargoAsync(folioId, usuarioId, new SolicitudAgregarCargo(
+                    null,
+                    "HOSPEDAJE",
+                    $"Hospedaje Hab. {rh.Habitacion?.Numero} ({totalHoras}h)",
+                    1,
+                    rh.PrecioPactado,
+                    0
+                ));
+            }
+        }
+
         // Generar folio(s) y cargos iniciales de hospedaje
         if (solicitud.UsarFolioMaestro || reserva.EsReservaGrupal)
         {
@@ -229,19 +381,7 @@ public class ServicioReservas
 
                 foreach (var rh in activas)
                 {
-                    var unidades = CalcularUnidadesTarifa(rh.FechaInicio, rh.FechaFin, rh.Tarifa);
-                    var unidadTexto = rh.Tarifa?.Modalidad == "HORAS"
-                        ? $"{rh.Tarifa.CantidadHoras ?? 0}h"
-                        : $"{unidades} noche(s)";
-
-                    await _servicioFolios.AgregarCargoAsync(folioMaestro.FolioId, usuarioId, new SolicitudAgregarCargo(
-                        null,
-                        "HOSPEDAJE",
-                        $"Hospedaje Hab. {rh.Habitacion?.Numero} ({unidadTexto})",
-                        unidades,
-                        rh.PrecioPactado,
-                        0
-                    ));
+                    await RegistrarCargosHospedajeAsync(folioMaestro.FolioId, rh);
                 }
 
                 return reserva;
@@ -262,19 +402,7 @@ public class ServicioReservas
             _contexto.Folios.Add(folio);
             await _contexto.SaveChangesAsync();
 
-            var unidades = CalcularUnidadesTarifa(rh.FechaInicio, rh.FechaFin, rh.Tarifa);
-            var unidadTexto = rh.Tarifa?.Modalidad == "HORAS"
-                ? $"{rh.Tarifa.CantidadHoras ?? 0}h"
-                : $"{unidades} noche(s)";
-
-            await _servicioFolios.AgregarCargoAsync(folio.FolioId, usuarioId, new SolicitudAgregarCargo(
-                null,
-                "HOSPEDAJE",
-                $"Hospedaje Hab. {rh.Habitacion?.Numero} ({unidadTexto})",
-                unidades,
-                rh.PrecioPactado,
-                0
-            ));
+            await RegistrarCargosHospedajeAsync(folio.FolioId, rh);
         }
 
         return reserva;

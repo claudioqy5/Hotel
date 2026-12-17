@@ -115,6 +115,7 @@ public class ServicioInventario
             ? (solicitud.TipoCargo == "MINIBAR" ? "MINIBAR" : "PRODUCTO_POS")
             : "PRODUCTO_POS";
         var tipoMovimiento = esCargoHabitacion ? "CARGO_HABITACION" : "VENTA_DIRECTA";
+        var cargosCreadosIds = new List<int>();
 
         foreach (var item in solicitud.Items)
         {
@@ -139,6 +140,7 @@ public class ServicioInventario
                 producto.PrecioVenta,
                 descuento
             ));
+            cargosCreadosIds.Add(cargo.FolioCargoId);
 
             await RegistrarMovimientoAsync(
                 producto.ProductoId,
@@ -177,7 +179,8 @@ public class ServicioInventario
                     null,
                     string.IsNullOrWhiteSpace(solicitud.DocumentoCliente) ? "00000000" : solicitud.DocumentoCliente,
                     string.IsNullOrWhiteSpace(solicitud.NombreCliente) ? "CLIENTE VARIOS" : solicitud.NombreCliente,
-                    folio.TotalCargos
+                    folio.TotalCargos,
+                    cargosCreadosIds
                 ));
             }
 
@@ -199,7 +202,17 @@ public class ServicioInventario
                 comprobanteEmitido.TipoComprobante,
                 comprobanteEmitido.Serie,
                 comprobanteEmitido.Numero,
-                comprobanteEmitido.Total
+                comprobanteEmitido.Total,
+                Items = comprobanteEmitido.Cargos.Select(c => new
+                {
+                    c.FolioCargoId,
+                    c.TipoCargo,
+                    c.Descripcion,
+                    c.Cantidad,
+                    c.PrecioUnitario,
+                    c.Descuento,
+                    Subtotal = Math.Round((c.Cantidad * c.PrecioUnitario) - c.Descuento, 2)
+                })
             }
         };
     }

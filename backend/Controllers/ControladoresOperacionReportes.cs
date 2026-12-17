@@ -379,8 +379,8 @@ public class ReportesControlador : ControllerBase
     }
 
     [HttpGet("panel-dia")]
-    public async Task<IActionResult> PanelDia()
-        => Ok(await _servicioReportes.ObtenerPanelDelDiaAsync());
+    public async Task<IActionResult> PanelDia([FromQuery] DateTime? fecha = null)
+        => Ok(await _servicioReportes.ObtenerPanelDelDiaAsync(fecha));
 
     [HttpGet("financiero")]
     [Authorize(Roles = "ADMINISTRADOR,RECEPCIONISTA")]

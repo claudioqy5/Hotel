@@ -12,10 +12,12 @@ public class ServicioReportes
         _contexto = contexto;
     }
 
-    public async Task<object> ObtenerPanelDelDiaAsync()
+    public async Task<object> ObtenerPanelDelDiaAsync(DateTime? fecha = null)
     {
-        var hoy = DateTime.Today;
+        var ahora = DateTime.Now;
+        var hoy = (fecha ?? DateTime.Today).Date;
         var manana = hoy.AddDays(1);
+        var esHoy = hoy == DateTime.Today;
 
         var habitaciones = await _contexto.Habitaciones
             .Include(h => h.TipoHabitacion)
@@ -41,7 +43,10 @@ public class ServicioReportes
         var salidasPendientes = await _contexto.Reservas
             .Include(r => r.HuespedTitular)
             .Include(r => r.HabitacionesAsignadas).ThenInclude(rh => rh.Habitacion)
-            .Where(r => r.Estado == "EN_CASA" && r.FechaSalidaProgramada < manana)
+            .Where(r => (esHoy
+                    ? (r.Estado == "EN_CASA" && r.FechaSalidaProgramada >= ahora)
+                    : (r.Estado == "EN_CASA" || r.Estado == "CONFIRMADA" || r.Estado == "PENDIENTE"))
+                && r.FechaSalidaProgramada >= hoy && r.FechaSalidaProgramada < manana)
             .Select(r => new
             {
                 r.ReservaId,
@@ -52,17 +57,17 @@ public class ServicioReportes
             })
             .ToListAsync();
 
-        var reservasHoy = await _contexto.Reservas
+        var reservasDia = await _contexto.Reservas
             .Include(r => r.HuespedTitular)
             .Include(r => r.HabitacionesAsignadas).ThenInclude(rh => rh.Habitacion)
-            .Where(r =>
+            .Where(r => r.Estado != "CANCELADA" && r.Estado != "NO_SHOW" && (
                 ((r.Estado == "CONFIRMADA" || r.Estado == "PENDIENTE") && r.FechaEntradaProgramada >= hoy && r.FechaEntradaProgramada < manana)
                 || (r.FechaCheckInReal.HasValue && r.FechaCheckInReal.Value >= hoy && r.FechaCheckInReal.Value < manana)
-                || (r.Estado == "EN_CASA" && r.FechaSalidaProgramada < manana)
-                || (r.Estado == "CHECK_OUT" && r.FechaCheckOutReal.HasValue && r.FechaCheckOutReal.Value >= hoy && r.FechaCheckOutReal.Value < manana))
+                || (r.Estado != "CHECK_OUT" && r.FechaSalidaProgramada >= hoy && r.FechaSalidaProgramada < manana)
+                || (r.Estado == "CHECK_OUT" && r.FechaCheckOutReal.HasValue && r.FechaCheckOutReal.Value >= hoy && r.FechaCheckOutReal.Value < manana)))
             .ToListAsync();
 
-        var llegadasDelDia = reservasHoy
+        var llegadasDelDia = reservasDia
             .Where(r =>
                 ((r.Estado == "CONFIRMADA" || r.Estado == "PENDIENTE") && r.FechaEntradaProgramada >= hoy && r.FechaEntradaProgramada < manana)
                 || (r.FechaCheckInReal.HasValue && r.FechaCheckInReal.Value >= hoy && r.FechaCheckInReal.Value < manana))
@@ -93,15 +98,16 @@ public class ServicioReportes
             .ThenBy(x => x.HoraTexto)
             .ToList();
 
-        var salidasDelDia = reservasHoy
+        var movimientosSalidaDia = reservasDia
             .Where(r =>
-                (r.Estado == "EN_CASA" && r.FechaSalidaProgramada < manana)
+                (r.Estado != "CHECK_OUT" && r.FechaSalidaProgramada >= hoy && r.FechaSalidaProgramada < manana)
                 || (r.Estado == "CHECK_OUT" && r.FechaCheckOutReal.HasValue && r.FechaCheckOutReal.Value >= hoy && r.FechaCheckOutReal.Value < manana))
             .Select(r =>
             {
+                var esVencida = r.Estado == "EN_CASA" && r.FechaSalidaProgramada < ahora;
                 var fechaRef = r.Estado == "CHECK_OUT" && r.FechaCheckOutReal.HasValue
                     ? r.FechaCheckOutReal.Value
-                    : (r.FechaSalidaProgramada < hoy ? DateTime.Now : r.FechaSalidaProgramada);
+                    : r.FechaSalidaProgramada;
                 return new
                 {
                     r.ReservaId,
@@ -120,11 +126,45 @@ public class ServicioReportes
                     r.FechaCheckOutReal,
                     r.Estado,
                     Completada = r.Estado == "CHECK_OUT",
-                    Atrasada = r.Estado == "EN_CASA" && r.FechaSalidaProgramada < hoy
+                    Atrasada = esVencida,
+                    MinutosRetraso = esVencida ? (int)Math.Max(1, Math.Round((ahora - r.FechaSalidaProgramada).TotalMinutes)) : 0
                 };
             })
             .OrderBy(x => x.Hora)
             .ThenBy(x => x.HoraTexto)
+            .ToList();
+
+        var salidasDelDia = movimientosSalidaDia.Where(s => !s.Atrasada).ToList();
+        var vencidasDelDia = movimientosSalidaDia.Where(s => s.Atrasada).ToList();
+
+        var vencidasActivas = await _contexto.Reservas
+            .Include(r => r.HuespedTitular)
+            .Include(r => r.HabitacionesAsignadas).ThenInclude(rh => rh.Habitacion)
+            .Where(r => r.Estado == "EN_CASA" && r.FechaSalidaProgramada < ahora
+                && (esHoy || (r.FechaSalidaProgramada >= hoy && r.FechaSalidaProgramada < manana)))
+            .OrderBy(r => r.FechaSalidaProgramada)
+            .ToListAsync();
+
+        var salidasVencidas = vencidasActivas
+            .Select(r => new
+            {
+                r.ReservaId,
+                r.CodigoReserva,
+                Huesped = r.HuespedTitular != null ? $"{r.HuespedTitular.Nombres} {r.HuespedTitular.Apellidos}" : "",
+                Habitaciones = r.HabitacionesAsignadas
+                    .Where(rh => rh.Estado == "ACTIVA")
+                    .Select(rh => rh.Habitacion != null ? rh.Habitacion.Numero : "")
+                    .Where(n => !string.IsNullOrEmpty(n))
+                    .Distinct()
+                    .ToList(),
+                Hora = r.FechaSalidaProgramada.Hour,
+                HoraTexto = r.FechaSalidaProgramada.ToString("HH:mm"),
+                r.Canal,
+                r.FechaSalidaProgramada,
+                r.Estado,
+                EsDelDiaConsultado = r.FechaSalidaProgramada >= hoy && r.FechaSalidaProgramada < manana,
+                MinutosRetraso = (int)Math.Max(1, Math.Round((ahora - r.FechaSalidaProgramada).TotalMinutes))
+            })
             .ToList();
 
         var productosStockBajo = await _contexto.Productos
@@ -147,10 +187,16 @@ public class ServicioReportes
             })
             .ToListAsync();
 
-        var pendientesBitacora = await _contexto.BitacoraTurnos
+        var bitacoraQuery = _contexto.BitacoraTurnos
             .Include(b => b.Usuario)
             .Include(b => b.Habitacion)
-            .Where(b => b.EsPendiente && !b.Resuelto)
+            .AsQueryable();
+
+        bitacoraQuery = esHoy
+            ? bitacoraQuery.Where(b => b.EsPendiente && !b.Resuelto)
+            : bitacoraQuery.Where(b => b.FechaRegistro >= hoy && b.FechaRegistro < manana);
+
+        var pendientesBitacora = await bitacoraQuery
             .OrderByDescending(b => b.FechaRegistro)
             .Take(10)
             .Select(b => new
@@ -163,15 +209,54 @@ public class ServicioReportes
             })
             .ToListAsync();
 
+        int disponiblesCnt, ocupadasCnt, reservadasCnt, bloqueadasCnt;
+        if (esHoy)
+        {
+            disponiblesCnt = habitaciones.Count(h => h.EstadoOperativo == "DISPONIBLE");
+            ocupadasCnt = habitaciones.Count(h => h.EstadoOperativo == "OCUPADA");
+            reservadasCnt = habitaciones.Count(h => h.EstadoOperativo == "RESERVADA");
+            bloqueadasCnt = habitaciones.Count(h => h.EstadoOperativo == "BLOQUEADA");
+        }
+        else
+        {
+            var asignacionesDia = await _contexto.ReservaHabitaciones
+                .Include(rh => rh.Reserva)
+                .Where(rh => rh.Estado != "CANCELADA"
+                    && rh.Reserva != null
+                    && rh.Reserva.Estado != "CANCELADA"
+                    && rh.Reserva.Estado != "NO_SHOW"
+                    && (rh.Reserva.FechaCheckInReal ?? rh.FechaInicio) < manana
+                    && (rh.Reserva.FechaCheckOutReal ?? rh.FechaFin) > hoy)
+                .Select(rh => new { rh.HabitacionId, EstadoReserva = rh.Reserva!.Estado })
+                .ToListAsync();
+
+            var ocupadasIds = asignacionesDia
+                .Where(a => a.EstadoReserva == "EN_CASA" || a.EstadoReserva == "CHECK_OUT")
+                .Select(a => a.HabitacionId)
+                .ToHashSet();
+
+            var reservadasIds = asignacionesDia
+                .Where(a => (a.EstadoReserva == "CONFIRMADA" || a.EstadoReserva == "PENDIENTE") && !ocupadasIds.Contains(a.HabitacionId))
+                .Select(a => a.HabitacionId)
+                .ToHashSet();
+
+            ocupadasCnt = ocupadasIds.Count;
+            reservadasCnt = reservadasIds.Count;
+            bloqueadasCnt = habitaciones.Count(h => h.EstadoOperativo == "BLOQUEADA" && !ocupadasIds.Contains(h.HabitacionId) && !reservadasIds.Contains(h.HabitacionId));
+            disponiblesCnt = Math.Max(0, habitaciones.Count - ocupadasCnt - reservadasCnt - bloqueadasCnt);
+        }
+
         return new
         {
+            FechaConsulta = hoy.ToString("yyyy-MM-dd"),
+            EsHoy = esHoy,
             ResumenHabitaciones = new
             {
                 Total = habitaciones.Count,
-                Disponibles = habitaciones.Count(h => h.EstadoOperativo == "DISPONIBLE"),
-                Ocupadas = habitaciones.Count(h => h.EstadoOperativo == "OCUPADA"),
-                Reservadas = habitaciones.Count(h => h.EstadoOperativo == "RESERVADA"),
-                Bloqueadas = habitaciones.Count(h => h.EstadoOperativo == "BLOQUEADA"),
+                Disponibles = disponiblesCnt,
+                Ocupadas = ocupadasCnt,
+                Reservadas = reservadasCnt,
+                Bloqueadas = bloqueadasCnt,
                 Limpias = habitaciones.Count(h => h.EstadoLimpieza == "LIMPIA"),
                 Sucias = habitaciones.Count(h => h.EstadoLimpieza == "SUCIA"),
                 EnLimpieza = habitaciones.Count(h => h.EstadoLimpieza == "EN_LIMPIEZA"),
@@ -179,10 +264,12 @@ public class ServicioReportes
             },
             LlegadasEsperadas = llegadasEsperadas,
             SalidasPendientes = salidasPendientes,
+            SalidasVencidas = salidasVencidas,
             FlujoHoy = new
             {
                 Llegadas = llegadasDelDia,
-                Salidas = salidasDelDia
+                Salidas = salidasDelDia,
+                Vencidas = vencidasDelDia
             },
             ProductosStockBajo = productosStockBajo,
             IncidenciasAbiertas = incidenciasAbiertas,

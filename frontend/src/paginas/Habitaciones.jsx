@@ -341,16 +341,23 @@ export default function Habitaciones() {
                           <Lock size={11} /> Con cliente
                         </span>
                       ) : (
-                        esAdmin && (
-                          <button type="button" className="boton boton-secundario boton-pequeno" title="Editar habitación" onClick={() => setModalHab({ ...h })}>
-                            <Edit2 size={12} />
-                          </button>
-                        )
+                        <>
+                          {h.estadoOperativo === 'RESERVADA' && (
+                            <span className="insignia insignia-advertencia" title="Se gestiona desde Calendario y Reservas">
+                              <Lock size={11} /> Reservada
+                            </span>
+                          )}
+                          {esAdmin && (
+                            <button type="button" className="boton boton-secundario boton-pequeno" title="Editar habitación" onClick={() => setModalHab({ ...h })}>
+                              <Edit2 size={12} />
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>
 
-                  {!esRecepcionOAdmin && h.estadoOperativo !== 'OCUPADA' && (
+                  {!esRecepcionOAdmin && h.estadoOperativo !== 'OCUPADA' && h.estadoOperativo !== 'RESERVADA' && (
                     <div>
                       <InsigniaEstado valor={h.estadoOperativo} />
                     </div>
@@ -399,7 +406,7 @@ export default function Habitaciones() {
                     </select>
                   </div>
 
-                  {esRecepcionOAdmin && h.estadoOperativo !== 'OCUPADA' && (
+                  {esRecepcionOAdmin && h.estadoOperativo !== 'OCUPADA' && h.estadoOperativo !== 'RESERVADA' && (
                     <div className="campo-grupo" style={{ marginBottom: 0 }}>
                       <label className="campo-etiqueta">Estado Operativo</label>
                       <select
@@ -408,7 +415,6 @@ export default function Habitaciones() {
                         onChange={(e) => cambiarEstadoOperativo(h.habitacionId, e.target.value)}
                       >
                         <option value="DISPONIBLE">DISPONIBLE</option>
-                        <option value="RESERVADA">RESERVADA</option>
                         <option value="BLOQUEADA">BLOQUEADA</option>
                       </select>
                     </div>

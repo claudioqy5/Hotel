@@ -37,8 +37,9 @@ export default function Encabezado({ titulo, alAlternarMenu }) {
         <h1 className="encabezado-titulo">{titulo}</h1>
       </div>
 
+      <div id="encabezado-centro" className="encabezado-centro" />
+
       <div className="encabezado-derecha">
-        <div id="encabezado-acciones" className="encabezado-acciones" />
         {puedeVerCaja && (
           <Link
             to="/caja"
@@ -52,6 +53,7 @@ export default function Encabezado({ titulo, alAlternarMenu }) {
             </span>
           </Link>
         )}
+        <div id="encabezado-acciones" className="encabezado-acciones" />
       </div>
     </header>
   );

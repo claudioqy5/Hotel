@@ -43,6 +43,18 @@
   flex-wrap: wrap;
 }
 
+.encabezado-centro {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+.encabezado-centro:empty {
+  display: none;
+}
+
 .encabezado-acciones:empty {
   display: none;
 }

@@ -250,6 +250,9 @@ CREATE TABLE Comprobantes (
     CONSTRAINT UQ_Comprobante_SerieNumero UNIQUE (TipoComprobante, Serie, Numero)
 );
 
+ALTER TABLE FolioCargos
+    ADD ComprobanteId INT NULL FOREIGN KEY REFERENCES Comprobantes(ComprobanteId);
+
 -- Soporta pagos mixtos, multimoneda y número de operación
 CREATE TABLE Pagos (
     PagoId INT IDENTITY(1,1) PRIMARY KEY,

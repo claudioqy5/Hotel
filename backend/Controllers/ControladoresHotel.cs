@@ -298,12 +298,15 @@ public class HabitacionesControlador : ControllerBase
             if (rol == "HOUSEKEEPING")
                 return Forbid();
 
-            var opValidos = new[] { "DISPONIBLE", "OCUPADA", "RESERVADA", "BLOQUEADA" };
-            if (!opValidos.Contains(solicitud.EstadoOperativo))
-                return BadRequest(new { mensaje = "Estado operativo inválido." });
+            if (hab.EstadoOperativo == "OCUPADA")
+                return BadRequest(new { mensaje = "Para liberar una habitación ocupada realice la salida desde Calendario y Reservas." });
 
-            if (hab.EstadoOperativo == "OCUPADA" && solicitud.EstadoOperativo == "DISPONIBLE")
-                return BadRequest(new { mensaje = "Para liberar una habitación ocupada realice el Check-Out de la estadía." });
+            if (hab.EstadoOperativo == "RESERVADA")
+                return BadRequest(new { mensaje = "El estado de una habitación reservada se gestiona desde Calendario y Reservas." });
+
+            var opValidos = new[] { "DISPONIBLE", "BLOQUEADA" };
+            if (!opValidos.Contains(solicitud.EstadoOperativo))
+                return BadRequest(new { mensaje = "Desde esta pantalla solo se puede cambiar entre DISPONIBLE y BLOQUEADA. Las reservas e ingresos se gestionan desde Calendario y Reservas." });
 
             var anterior = hab.EstadoOperativo;
             hab.EstadoOperativo = solicitud.EstadoOperativo;

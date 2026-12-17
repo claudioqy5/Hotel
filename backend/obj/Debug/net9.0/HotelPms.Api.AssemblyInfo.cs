@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("HotelPms.Api")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+527d32fd12f9bf53947338555b28dd0c25eddd78")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+793e6b9323a3f3a02b2e02c92f82b78a6f74ca5a")]
 [assembly: System.Reflection.AssemblyProductAttribute("HotelPms.Api")]
 [assembly: System.Reflection.AssemblyTitleAttribute("HotelPms.Api")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

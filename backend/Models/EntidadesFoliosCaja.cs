@@ -193,6 +193,12 @@ public class FolioCargo
     public DateTime FechaCargo { get; set; } = DateTime.Now;
 
     public bool Anulado { get; set; } = false;
+
+    public int? ComprobanteId { get; set; }
+
+    [ForeignKey(nameof(ComprobanteId))]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Comprobante? Comprobante { get; set; }
 }
 
 [Table("KardexInventario")]
@@ -274,6 +280,8 @@ public class Comprobante
     public string Estado { get; set; } = "EMITIDO";
 
     public DateTime FechaEmision { get; set; } = DateTime.Now;
+
+    public ICollection<FolioCargo> Cargos { get; set; } = new List<FolioCargo>();
 }
 
 [Table("Pagos")]

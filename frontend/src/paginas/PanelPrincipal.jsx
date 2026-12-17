@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
   BedDouble,
@@ -10,13 +11,16 @@ import {
   ClipboardList,
   Clock,
   BarChart2,
-  List
+  List,
+  Calendar,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { api } from '../servicios/clienteApi';
 import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import TarjetaMetrica from '../componentes/TarjetaMetrica';
 import InsigniaEstado from '../componentes/InsigniaEstado';
-import { formatearFecha, formatearFechaHora } from '../utilidades/formato';
+import { fechaInputHoy, formatearFecha, formatearFechaHora } from '../utilidades/formato';
 import './PanelPrincipal.css';
 
 // Interpolación cúbica monótona para curvas suaves que nunca bajan de la línea base 0
@@ -86,18 +90,54 @@ function construirRutaCurva(puntos, yBase, yTope) {
   return { linea, area };
 }
 
+function obtenerIndiceSlot15Min(item) {
+  if (item?.horaTexto && item.horaTexto.includes(':')) {
+    const [hhStr, mmStr] = item.horaTexto.split(':');
+    const hh = Number(hhStr);
+    const mm = Number(mmStr);
+    if (!Number.isNaN(hh) && !Number.isNaN(mm)) {
+      return Math.min(95, Math.max(0, Math.floor((hh * 60 + mm) / 15)));
+    }
+  }
+  const h = Number(item?.hora ?? 0);
+  return Math.min(95, Math.max(0, h * 4));
+}
+
+function formatearRetraso(minutos) {
+  const mins = Math.max(1, Number(minutos || 0));
+  if (mins < 60) return `${mins} min`;
+  const horas = Math.floor(mins / 60);
+  const restoMin = mins % 60;
+  if (horas < 24) return restoMin > 0 ? `${horas}h ${restoMin}m` : `${horas}h`;
+  const dias = Math.floor(horas / 24);
+  const restoH = horas % 24;
+  return restoH > 0 ? `${dias}d ${restoH}h` : `${dias}d`;
+}
+
 export default function PanelPrincipal() {
+  const [fechaFiltro, setFechaFiltro] = useState(() => fechaInputHoy(0));
   const [panel, setPanel] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [vistaFlujo, setVistaFlujo] = useState('grafico'); // grafico | ingresos | salidas
   const [horaHover, setHoraHover] = useState(null);
+  const [ahoraReloj, setAhoraReloj] = useState(() => new Date());
+  const [contenedorEncabezado, setContenedorEncabezado] = useState(null);
+  const [contenedorCentro, setContenedorCentro] = useState(null);
   const { error } = usarNotificaciones();
 
-  const cargar = async () => {
+  useEffect(() => {
+    setContenedorEncabezado(document.getElementById('encabezado-acciones'));
+    setContenedorCentro(document.getElementById('encabezado-centro'));
+    const timer = setInterval(() => setAhoraReloj(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const cargar = async (fechaParam = fechaFiltro) => {
     setCargando(true);
     try {
-      const datos = await api.obtener('/reportes/panel-dia');
+      const datos = await api.obtener(`/reportes/panel-dia?fecha=${encodeURIComponent(fechaParam)}`);
       setPanel(datos);
+      setHoraHover(null);
     } catch (err) {
       error(err.message);
     } finally {
@@ -106,30 +146,67 @@ export default function PanelPrincipal() {
   };
 
   useEffect(() => {
-    cargar();
-  }, []);
+    cargar(fechaFiltro);
+  }, [fechaFiltro]);
 
-  if (cargando || !panel) {
+  const desplazarDia = (delta) => {
+    const base = new Date(`${fechaFiltro}T00:00:00`);
+    base.setDate(base.getDate() + delta);
+    const anio = base.getFullYear();
+    const mes = String(base.getMonth() + 1).padStart(2, '0');
+    const dia = String(base.getDate()).padStart(2, '0');
+    setFechaFiltro(`${anio}-${mes}-${dia}`);
+  };
+
+  if (cargando && !panel) {
     return <div className="tarjeta">Cargando resumen del día...</div>;
   }
+
+  if (!panel) {
+    return null;
+  }
+
+  const esHoy = Boolean(panel.esHoy && fechaFiltro === fechaInputHoy(0));
+  const fechaObj = new Date(`${fechaFiltro}T00:00:00`);
+  const fechaLarga = Number.isNaN(fechaObj.getTime())
+    ? fechaFiltro
+    : fechaObj.toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const fechaCorta = formatearFecha(`${fechaFiltro}T00:00:00`);
 
   const hab = panel.resumenHabitaciones;
   const llegadasDia = panel.flujoHoy?.llegadas || [];
   const salidasDia = panel.flujoHoy?.salidas || [];
+  const vencidasDia = panel.flujoHoy?.vencidas || [];
+  const vencidasAlerta = panel.salidasVencidas || [];
 
-  const serieHoras = [];
-  for (let h = 0; h < 24; h += 1) {
-    serieHoras.push({
+  const serieSlots = [];
+  for (let slot = 0; slot < 96; slot += 1) {
+    const h = Math.floor(slot / 4);
+    const m = (slot % 4) * 15;
+    serieSlots.push({
+      slot,
       hora: h,
-      etiqueta: `${String(h).padStart(2, '0')}h`,
-      ingresos: llegadasDia.filter((m) => m.hora === h),
-      salidas: salidasDia.filter((m) => m.hora === h)
+      minuto: m,
+      etiqueta: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
+      etiquetaHora: m === 0 ? `${String(h).padStart(2, '0')}h` : null,
+      ingresos: [],
+      salidas: [],
+      vencidas: []
     });
+  }
+  for (const item of llegadasDia) {
+    serieSlots[obtenerIndiceSlot15Min(item)].ingresos.push(item);
+  }
+  for (const item of salidasDia) {
+    serieSlots[obtenerIndiceSlot15Min(item)].salidas.push(item);
+  }
+  for (const item of vencidasDia) {
+    serieSlots[obtenerIndiceSlot15Min(item)].vencidas.push(item);
   }
 
   const maxValorCrudo = Math.max(
     2,
-    ...serieHoras.map((s) => Math.max(s.ingresos.length, s.salidas.length))
+    ...serieSlots.map((s) => Math.max(s.ingresos.length, s.salidas.length, s.vencidas.length))
   );
   const pasoY = maxValorCrudo <= 4 ? 1 : 2;
   const maxEjeY = Math.ceil(maxValorCrudo / pasoY) * pasoY;
@@ -138,41 +215,118 @@ export default function PanelPrincipal() {
     marcasY.push(y);
   }
 
-  // Geometría compacta del gráfico SVG (24 horas: 00h a 23h)
+  // Geometría compacta del gráfico SVG (24 horas en bloques de 15 minutos: 96 intervalos)
   const anchoSvg = 1200;
-  const altoSvg = 155;
+  const altoSvg = 166;
   const padIzq = 32;
   const padDer = 18;
-  const padSup = 12;
+  const padSup = 24;
   const padInf = 26;
   const anchoUtil = anchoSvg - padIzq - padDer;
   const altoUtil = altoSvg - padSup - padInf;
   const yBase = padSup + altoUtil;
 
-  const coordX = (idx) =>
-    serieHoras.length <= 1
-      ? padIzq + anchoUtil / 2
-      : padIzq + (idx / (serieHoras.length - 1)) * anchoUtil;
+  const coordX = (slotIdx) => padIzq + (slotIdx / 96) * anchoUtil;
   const coordY = (val) => yBase - (val / maxEjeY) * altoUtil;
 
-  const puntosIngresos = serieHoras.map((s, i) => ({ x: coordX(i), y: coordY(s.ingresos.length) }));
-  const puntosSalidas = serieHoras.map((s, i) => ({ x: coordX(i), y: coordY(s.salidas.length) }));
+  const puntosIngresos = serieSlots.map((s, i) => {
+    const v = s.ingresos.length;
+    const chocaOtro = v > 0 && (v === s.salidas.length || v === s.vencidas.length);
+    return { x: coordX(i) + (chocaOtro ? -3.5 : 0), y: coordY(v) };
+  });
+  const puntosSalidas = serieSlots.map((s, i) => {
+    const v = s.salidas.length;
+    const chocaConIng = v > 0 && v === s.ingresos.length;
+    const chocaConVen = v > 0 && v === s.vencidas.length;
+    const dx = chocaConIng && chocaConVen ? 0 : chocaConIng ? 3.5 : chocaConVen ? -3.5 : 0;
+    return { x: coordX(i) + dx, y: coordY(v) };
+  });
+  const puntosVencidas = serieSlots.map((s, i) => {
+    const v = s.vencidas.length;
+    const chocaOtro = v > 0 && (v === s.ingresos.length || v === s.salidas.length);
+    return { x: coordX(i) + (chocaOtro ? 4 : 0), y: coordY(v) };
+  });
 
   const rutaIngresos = construirRutaCurva(puntosIngresos, yBase, padSup);
   const rutaSalidas = construirRutaCurva(puntosSalidas, yBase, padSup);
+  const rutaVencidas = construirRutaCurva(puntosVencidas, yBase, padSup);
 
-  const horaActual = new Date().getHours();
-  const primeraConDatos = serieHoras.find((s) => s.ingresos.length > 0 || s.salidas.length > 0)?.hora;
-  const horaActiva = horaHover ?? (
-    serieHoras.some((s) => s.hora === horaActual && (s.ingresos.length > 0 || s.salidas.length > 0))
-      ? horaActual
-      : primeraConDatos ?? horaActual
+  const horaActual = ahoraReloj.getHours();
+  const minutoActual = ahoraReloj.getMinutes();
+  const slotAhoraActual = Math.min(95, Math.floor((horaActual * 60 + minutoActual) / 15));
+  const slotAhoraDecimal = Math.min(95.9, (horaActual * 60 + minutoActual) / 15);
+  const xAhora = coordX(slotAhoraDecimal);
+  const xAhoraPill = Math.max(padIzq + 40, Math.min(anchoSvg - padDer - 40, xAhora));
+  const horaAhoraTexto = `${String(horaActual).padStart(2, '0')}:${String(minutoActual).padStart(2, '0')}`;
+
+  const primerSlotConDatos = serieSlots.find(
+    (s) => s.ingresos.length > 0 || s.salidas.length > 0 || s.vencidas.length > 0
+  )?.slot;
+  const slotActivo = horaHover ?? (
+    serieSlots.some(
+      (s) => s.slot === slotAhoraActual && (s.ingresos.length > 0 || s.salidas.length > 0 || s.vencidas.length > 0)
+    )
+      ? slotAhoraActual
+      : primerSlotConDatos ?? slotAhoraActual
   );
-  const idxActivo = serieHoras.findIndex((s) => s.hora === horaActiva);
-  const infoHora = idxActivo >= 0 ? serieHoras[idxActivo] : null;
+  const idxActivo = serieSlots.findIndex((s) => s.slot === slotActivo);
+  const infoHora = idxActivo >= 0 ? serieSlots[idxActivo] : null;
+
+  const filtroFechaEncabezado = (
+    <div className="panel-fecha-controles">
+      <button
+        type="button"
+        className="boton boton-secundario boton-pequeno"
+        title="Día anterior"
+        onClick={() => desplazarDia(-1)}
+      >
+        <ChevronLeft size={14} />
+      </button>
+      <label className="panel-input-fecha">
+        <span>Ver día:</span>
+        <input
+          type="date"
+          className="campo-entrada"
+          value={fechaFiltro}
+          onChange={(e) => {
+            if (e.target.value) setFechaFiltro(e.target.value);
+          }}
+        />
+      </label>
+      <button
+        type="button"
+        className="boton boton-secundario boton-pequeno"
+        title="Día siguiente"
+        onClick={() => desplazarDia(1)}
+      >
+        <ChevronRight size={14} />
+      </button>
+      {!esHoy && (
+        <button
+          type="button"
+          className="boton boton-primario boton-pequeno"
+          onClick={() => setFechaFiltro(fechaInputHoy(0))}
+        >
+          Hoy
+        </button>
+      )}
+    </div>
+  );
+
+  const textoFechaCentro = (
+    <div className="panel-fecha-texto">
+      <Calendar size={15} />
+      <span style={{ textTransform: 'capitalize' }}>{fechaLarga}</span>
+      {esHoy && <span className="insignia insignia-exito">Hoy</span>}
+      {cargando && <span style={{ fontSize: 12, color: 'var(--texto-tenue)' }}>Actualizando...</span>}
+    </div>
+  );
 
   return (
     <div>
+      {contenedorCentro && createPortal(textoFechaCentro, contenedorCentro)}
+      {contenedorEncabezado && createPortal(filtroFechaEncabezado, contenedorEncabezado)}
+
       <div className="grilla-metricas">
         <TarjetaMetrica
           etiqueta="Disponibles"
@@ -199,9 +353,15 @@ export default function PanelPrincipal() {
           colorIcono="#c2410c"
         />
         <TarjetaMetrica
-          etiqueta="Llegadas Hoy"
-          valor={panel.llegadasEsperadas.length}
-          detalle={`${panel.salidasPendientes.length} salidas pendientes`}
+          etiqueta={esHoy ? 'Llegadas Hoy' : 'Ingresos del Día'}
+          valor={esHoy ? panel.llegadasEsperadas.length : llegadasDia.length}
+          detalle={esHoy
+            ? (vencidasAlerta.length > 0
+              ? `${panel.salidasPendientes.length} salidas · ${vencidasAlerta.length} vencida(s)`
+              : `${panel.salidasPendientes.length} salidas pendientes`)
+            : (vencidasDia.length > 0
+              ? `${salidasDia.length} salidas · ${vencidasDia.length} vencida(s)`
+              : `${salidasDia.length} salidas del día`)}
           icono={LogOut}
           colorFondo="#fef3c7"
           colorIcono="#b45309"
@@ -217,7 +377,9 @@ export default function PanelPrincipal() {
             <div>
               <h3 className="tarjeta-titulo">Horarios de Mayor Afluencia (Ingresos vs Salidas)</h3>
               <div className="panel-grafico-subtitulo">
-                Distribución 24 horas para hoy ({formatearFecha(new Date().toISOString())})
+                {esHoy
+                  ? `Distribución 24 horas para hoy (${fechaCorta})`
+                  : `Distribución 24 horas para el ${fechaCorta}`}
               </div>
             </div>
           </div>
@@ -232,6 +394,11 @@ export default function PanelPrincipal() {
                 <span className="panel-leyenda-punto salida" />
                 Salidas
               </span>
+              <span className="panel-leyenda-item vencida">
+                <span className="panel-leyenda-punto vencida" />
+                Vencidas
+              </span>
+              
             </div>
 
             <div className="panel-vista-selector" role="tablist" aria-label="Vista de afluencia">
@@ -256,6 +423,13 @@ export default function PanelPrincipal() {
               >
                 <LogOut size={13} /> Salidas ({salidasDia.length})
               </button>
+              <button
+                type="button"
+                className={`panel-vista-btn ${vencidasAlerta.length > 0 ? 'alerta' : ''} ${vistaFlujo === 'vencidas' ? 'activo' : ''}`}
+                onClick={() => setVistaFlujo('vencidas')}
+              >
+                <AlertTriangle size={13} /> Vencidas ({vencidasAlerta.length})
+              </button>
             </div>
           </div>
         </div>
@@ -268,15 +442,20 @@ export default function PanelPrincipal() {
                 viewBox={`0 0 ${anchoSvg} ${altoSvg}`}
                 role="img"
                 aria-label="Gráfico de horarios de mayor afluencia entre ingresos y salidas"
+                onMouseLeave={() => setHoraHover(null)}
               >
                 <defs>
                   <linearGradient id="gradIngresos" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#15803d" stopOpacity="0.30" />
-                    <stop offset="100%" stopColor="#15803d" stopOpacity="0.01" />
+                    <stop offset="0%" stopColor="#0284c7" stopOpacity="0.22" />
+                    <stop offset="100%" stopColor="#0284c7" stopOpacity="0.01" />
                   </linearGradient>
                   <linearGradient id="gradSalidas" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#de5d65" stopOpacity="0.28" />
-                    <stop offset="100%" stopColor="#de5d65" stopOpacity="0.01" />
+                    <stop offset="0%" stopColor="#d97706" stopOpacity="0.20" />
+                    <stop offset="100%" stopColor="#d97706" stopOpacity="0.01" />
+                  </linearGradient>
+                  <linearGradient id="gradVencidas" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#dc2626" stopOpacity="0.26" />
+                    <stop offset="100%" stopColor="#dc2626" stopOpacity="0.01" />
                   </linearGradient>
                 </defs>
 
@@ -308,27 +487,119 @@ export default function PanelPrincipal() {
                   );
                 })}
 
-                {/* Áreas con degradado */}
+                {/* Áreas con degradado suave */}
                 <path d={rutaSalidas.area} fill="url(#gradSalidas)" />
                 <path d={rutaIngresos.area} fill="url(#gradIngresos)" />
+                <path d={rutaVencidas.area} fill="url(#gradVencidas)" />
 
                 {/* Curvas suaves */}
                 <path
                   d={rutaSalidas.linea}
                   fill="none"
-                  stroke="#de5d65"
-                  strokeWidth="2.5"
+                  stroke="#d97706"
+                  strokeWidth="2.1"
+                  strokeOpacity="0.9"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
                 <path
                   d={rutaIngresos.linea}
                   fill="none"
-                  stroke="#15803d"
-                  strokeWidth="2.5"
+                  stroke="#0284c7"
+                  strokeWidth="2.1"
+                  strokeOpacity="0.92"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
+                <path
+                  d={rutaVencidas.linea}
+                  fill="none"
+                  stroke="#dc2626"
+                  strokeWidth="2.3"
+                  strokeOpacity="0.95"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+
+                {/* Línea base neutra para que y=0 se vea limpio */}
+                <line
+                  x1={padIzq}
+                  y1={yBase}
+                  x2={anchoSvg - padDer}
+                  y2={yBase}
+                  stroke="#d4d4d8"
+                  strokeWidth="1.2"
+                />
+
+                {/* Indicador de hora actual (solo cuando se consulta Hoy) */}
+                {esHoy && (
+                  <g>
+                    <line
+                      x1={xAhora}
+                      y1={padSup - 4}
+                      x2={xAhora}
+                      y2={yBase}
+                      stroke="#de5d65"
+                      strokeWidth="1.5"
+                      strokeDasharray="4 3"
+                    />
+                    <circle cx={xAhora} cy={yBase} r="3.5" fill="#de5d65" />
+                    <rect
+                      x={xAhoraPill - 38}
+                      y={2}
+                      width="76"
+                      height="17"
+                      rx="8.5"
+                      fill="#de5d65"
+                    />
+                    <text
+                      x={xAhoraPill}
+                      y={13.5}
+                      textAnchor="middle"
+                      fontSize="9.5"
+                      fontWeight="700"
+                      fill="#ffffff"
+                    >
+                      Ahora · {horaAhoraTexto}
+                    </text>
+                  </g>
+                )}
+
+                {/* Puntos discretos en cada intervalo de 15 min con movimientos */}
+                {serieSlots.map((s, idx) => (
+                  <g key={`pts-${s.slot}`}>
+                    {s.salidas.length > 0 && idx !== idxActivo && (
+                      <circle
+                        cx={puntosSalidas[idx].x}
+                        cy={puntosSalidas[idx].y}
+                        r="3"
+                        fill="#d97706"
+                        stroke="#ffffff"
+                        strokeWidth="1.4"
+                      />
+                    )}
+                    {s.ingresos.length > 0 && idx !== idxActivo && (
+                      <circle
+                        cx={puntosIngresos[idx].x}
+                        cy={puntosIngresos[idx].y}
+                        r="3"
+                        fill="#0284c7"
+                        stroke="#ffffff"
+                        strokeWidth="1.4"
+                      />
+                    )}
+                    {s.vencidas.length > 0 && idx !== idxActivo && (
+                      <circle
+                        cx={puntosVencidas[idx].x}
+                        cy={puntosVencidas[idx].y}
+                        r="3.4"
+                        fill="#dc2626"
+                        stroke="#ffffff"
+                        strokeWidth="1.4"
+                      />
+                    )}
+                  </g>
+                ))}
 
                 {/* Guía vertical e indicadores del punto seleccionado */}
                 {idxActivo >= 0 && infoHora && (
@@ -338,46 +609,72 @@ export default function PanelPrincipal() {
                       y1={padSup}
                       x2={coordX(idxActivo)}
                       y2={yBase}
-                      stroke="#a1a1aa"
+                      stroke="#94a3b8"
                       strokeDasharray="3 3"
                       strokeWidth="1.2"
                     />
-                    <circle
-                      cx={coordX(idxActivo)}
-                      cy={coordY(infoHora.salidas.length)}
-                      r="5"
-                      fill="#de5d65"
-                      stroke="#ffffff"
-                      strokeWidth="2"
-                    />
-                    <circle
-                      cx={coordX(idxActivo)}
-                      cy={coordY(infoHora.ingresos.length)}
-                      r="5"
-                      fill="#15803d"
-                      stroke="#ffffff"
-                      strokeWidth="2"
-                    />
+                    {infoHora.salidas.length > 0 && (
+                      <circle
+                        cx={puntosSalidas[idxActivo].x}
+                        cy={puntosSalidas[idxActivo].y}
+                        r="5"
+                        fill="#d97706"
+                        stroke="#ffffff"
+                        strokeWidth="2"
+                      />
+                    )}
+                    {infoHora.ingresos.length > 0 && (
+                      <circle
+                        cx={puntosIngresos[idxActivo].x}
+                        cy={puntosIngresos[idxActivo].y}
+                        r="5"
+                        fill="#0284c7"
+                        stroke="#ffffff"
+                        strokeWidth="2"
+                      />
+                    )}
+                    {infoHora.vencidas.length > 0 && (
+                      <circle
+                        cx={puntosVencidas[idxActivo].x}
+                        cy={puntosVencidas[idxActivo].y}
+                        r="5.4"
+                        fill="#dc2626"
+                        stroke="#ffffff"
+                        strokeWidth="2"
+                      />
+                    )}
                   </g>
                 )}
 
-                {/* Etiquetas del eje X y zonas interactivas por hora */}
-                {serieHoras.map((s, idx) => {
+                {/* Etiquetas del eje X (cada hora + marca de media hora) y zonas interactivas cada 15 min */}
+                {serieSlots.map((s, idx) => {
                   const x = coordX(idx);
-                  const anchoPaso = anchoUtil / Math.max(1, serieHoras.length - 1);
-                  const esActiva = s.hora === horaActiva;
+                  const anchoPaso = anchoUtil / 96;
+                  const esHoraActiva = infoHora && s.hora === infoHora.hora;
                   return (
-                    <g key={s.hora}>
-                      <text
-                        x={x}
-                        y={yBase + 16}
-                        textAnchor="middle"
-                        fontSize="10.5"
-                        fontWeight={esActiva ? '800' : '500'}
-                        fill={esActiva ? '#18181b' : '#71717a'}
-                      >
-                        {s.etiqueta}
-                      </text>
+                    <g key={s.slot}>
+                      {s.minuto === 30 && (
+                        <line
+                          x1={x}
+                          y1={yBase}
+                          x2={x}
+                          y2={yBase + 4}
+                          stroke="#d4d4d8"
+                          strokeWidth="1"
+                        />
+                      )}
+                      {s.etiquetaHora && (
+                        <text
+                          x={x}
+                          y={yBase + 16}
+                          textAnchor="middle"
+                          fontSize="10.5"
+                          fontWeight={esHoraActiva ? '800' : '500'}
+                          fill={esHoraActiva ? '#18181b' : '#71717a'}
+                        >
+                          {s.etiquetaHora}
+                        </text>
+                      )}
                       <rect
                         x={x - anchoPaso / 2}
                         y={padSup}
@@ -385,8 +682,8 @@ export default function PanelPrincipal() {
                         height={altoUtil + 20}
                         fill="transparent"
                         style={{ cursor: 'pointer' }}
-                        onMouseEnter={() => setHoraHover(s.hora)}
-                        onClick={() => setHoraHover(s.hora)}
+                        onMouseEnter={() => setHoraHover(s.slot)}
+                        onClick={() => setHoraHover(s.slot)}
                       />
                     </g>
                   );
@@ -396,11 +693,11 @@ export default function PanelPrincipal() {
 
             <div className="panel-detalle-hora">
               <span className="panel-detalle-hora-titulo">
-                <Clock size={14} /> {String(horaActiva).padStart(2, '0')}:00
+                <Clock size={14} /> {infoHora?.etiqueta || '00:00'}
               </span>
-              {!infoHora || (infoHora.ingresos.length === 0 && infoHora.salidas.length === 0) ? (
+              {!infoHora || (infoHora.ingresos.length === 0 && infoHora.salidas.length === 0 && infoHora.vencidas.length === 0) ? (
                 <span style={{ color: 'var(--texto-tenue)' }}>
-                  Sin ingresos ni salidas en esta hora. Pasa el cursor sobre las curvas para ver el detalle.
+                  Sin ingresos ni salidas en este bloque de 15 min. Pasa el cursor sobre las curvas para ver el detalle.
                 </span>
               ) : (
                 <>
@@ -417,10 +714,23 @@ export default function PanelPrincipal() {
                     <span key={`sa-${item.reservaId}`} className="panel-detalle-chip">
                       <span className="panel-detalle-chip-punto salida" />
                       <strong>Salida {item.horaTexto}</strong> · Hab. {item.habitaciones.join(', ')} · {item.huesped}
-                      <span style={{ color: item.completada ? 'var(--exito)' : 'var(--peligro)', fontWeight: 700 }}>
+                      <span style={{ color: item.completada ? 'var(--exito)' : 'var(--advertencia)', fontWeight: 700 }}>
                         ({item.completada ? 'Ya salió' : 'Pendiente'})
                       </span>
                     </span>
+                  ))}
+                  {infoHora.vencidas.map((item) => (
+                    <Link
+                      key={`ve-${item.reservaId}`}
+                      to={`/rack?reserva=${item.reservaId}`}
+                      className="panel-detalle-chip vencida"
+                    >
+                      <span className="panel-detalle-chip-punto vencida" />
+                      <strong>Vencida {item.horaTexto}</strong> · Hab. {item.habitaciones.join(', ')} · {item.huesped}
+                      <span style={{ color: 'var(--peligro)', fontWeight: 700 }}>
+                        (Retraso {formatearRetraso(item.minutosRetraso)} · Extender o cerrar)
+                      </span>
+                    </Link>
                   ))}
                 </>
               )}
@@ -432,13 +742,15 @@ export default function PanelPrincipal() {
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <span style={{ fontSize: 12.5, color: 'var(--texto-tenue)', fontWeight: 600 }}>
-                Llegadas esperadas e ingresos realizados hoy
+                {esHoy ? 'Llegadas esperadas e ingresos realizados hoy' : `Ingresos programados o realizados el ${fechaCorta}`}
               </span>
               <Link to="/rack" className="boton boton-secundario boton-pequeno">Ver Calendario</Link>
             </div>
             <div className="contenedor-tabla">
               {llegadasDia.length === 0 ? (
-                <p style={{ color: 'var(--texto-tenue)', margin: 0 }}>No hay ingresos registrados ni programados para hoy.</p>
+                <p style={{ color: 'var(--texto-tenue)', margin: 0 }}>
+                  {esHoy ? 'No hay ingresos registrados ni programados para hoy.' : `No hay ingresos registrados ni programados para el ${fechaCorta}.`}
+                </p>
               ) : (
                 <table className="tabla-datos">
                   <thead>
@@ -479,13 +791,15 @@ export default function PanelPrincipal() {
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <span style={{ fontSize: 12.5, color: 'var(--texto-tenue)', fontWeight: 600 }}>
-                Salidas pendientes y completadas de hoy
+                {esHoy ? 'Salidas pendientes y completadas de hoy' : `Salidas programadas o registradas el ${fechaCorta}`}
               </span>
               <Link to="/rack" className="boton boton-secundario boton-pequeno">Gestionar</Link>
             </div>
             <div className="contenedor-tabla">
               {salidasDia.length === 0 ? (
-                <p style={{ color: 'var(--texto-tenue)', margin: 0 }}>No hay salidas registradas ni pendientes para hoy.</p>
+                <p style={{ color: 'var(--texto-tenue)', margin: 0 }}>
+                  {esHoy ? 'No hay salidas registradas ni pendientes para hoy.' : `No hay salidas registradas ni programadas para el ${fechaCorta}.`}
+                </p>
               ) : (
                 <table className="tabla-datos">
                   <thead>
@@ -512,6 +826,61 @@ export default function PanelPrincipal() {
                           <span className={`insignia ${item.completada ? 'insignia-exito' : 'insignia-peligro'}`}>
                             {item.completada ? 'YA SALIÓ' : 'PENDIENTE'}
                           </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        )}
+
+        {vistaFlujo === 'vencidas' && (
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+              <span style={{ fontSize: 12.5, color: 'var(--peligro)', fontWeight: 600 }}>
+                Estadías activas con salida vencida (registrar salida o ampliar tiempo de estadía)
+              </span>
+              <Link to="/rack" className="boton boton-secundario boton-pequeno">Ir al Calendario</Link>
+            </div>
+            <div className="contenedor-tabla">
+              {vencidasAlerta.length === 0 ? (
+                <p style={{ color: 'var(--texto-tenue)', margin: 0 }}>
+                  No hay estadías vencidas sin cerrar.
+                </p>
+              ) : (
+                <table className="tabla-datos">
+                  <thead>
+                    <tr>
+                      <th>Código</th>
+                      <th>Huésped</th>
+                      <th>Hab.</th>
+                      <th>Salida Programada</th>
+                      <th>Tiempo Excedido</th>
+                      <th>Estado</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {vencidasAlerta.map((item) => (
+                      <tr key={item.reservaId}>
+                        <td><strong>{item.codigoReserva}</strong></td>
+                        <td>{item.huesped}</td>
+                        <td>{item.habitaciones.join(', ') || '-'}</td>
+                        <td className="numeros-tabulares">{formatearFechaHora(item.fechaSalidaProgramada)}</td>
+                        <td className="numeros-tabulares">
+                          <strong style={{ color: 'var(--peligro)' }}>{formatearRetraso(item.minutosRetraso)}</strong>
+                        </td>
+                        <td>
+                          <span className="insignia insignia-peligro">
+                            {item.esDelDiaConsultado ? 'VENCIDA' : 'VENCIDA (DÍA ANTERIOR)'}
+                          </span>
+                        </td>
+                        <td>
+                          <Link to={`/rack?reserva=${item.reservaId}`} className="boton boton-primario boton-pequeno">
+                            Gestionar
+                          </Link>
                         </td>
                       </tr>
                     ))}
@@ -576,7 +945,9 @@ export default function PanelPrincipal() {
             <Link to="/operacion" className="boton boton-secundario boton-pequeno">Ver</Link>
           </div>
           {panel.pendientesBitacora.length === 0 ? (
-            <p style={{ color: 'var(--texto-tenue)', margin: 0 }}>Sin avisos pendientes entre turnos.</p>
+            <p style={{ color: 'var(--texto-tenue)', margin: 0 }}>
+              {esHoy ? 'Sin avisos pendientes entre turnos.' : `Sin notas registradas el ${fechaCorta}.`}
+            </p>
           ) : (
             <div style={{ display: 'grid', gap: 8 }}>
               {panel.pendientesBitacora.map((b) => (

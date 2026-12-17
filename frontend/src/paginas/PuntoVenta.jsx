@@ -168,7 +168,12 @@ export default function PuntoVenta() {
           subtotal: subtotalCalc,
           impuesto: Number((res.comprobante.total - subtotalCalc).toFixed(2)),
           estado: 'EMITIDO',
-          fechaEmision: new Date().toISOString()
+          fechaEmision: new Date().toISOString(),
+          items: res.comprobante.items || carrito.map((i) => ({
+            descripcion: i.nombre,
+            cantidad: i.cantidad,
+            subtotal: Number((i.cantidad * i.precioVenta - (i.descuento || 0)).toFixed(2))
+          }))
         });
       }
 

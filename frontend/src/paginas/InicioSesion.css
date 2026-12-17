@@ -24,8 +24,8 @@
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at center, rgba(16, 18, 24, 0.28) 0%, rgba(12, 14, 20, 0.72) 100%),
-    linear-gradient(180deg, rgba(16, 18, 24, 0.25) 0%, rgba(16, 18, 24, 0.55) 100%);  
+    radial-gradient(circle at center, rgb(16 18 24 / 0%) 0%, rgb(12 14 20 / 52%) 100%),
+    linear-gradient(180deg, rgb(16 18 24 / 0%) 0%, rgb(16 18 24 / 0%) 100%)
 }
 
 .tarjeta-login {

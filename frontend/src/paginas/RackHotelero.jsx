@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ChevronLeft,
   ChevronRight,
@@ -22,9 +22,11 @@ import {
   formatearFechaHora,
   formatearMoneda
 } from '../utilidades/formato';
+import { calcularDesgloseTarifas } from '../utilidades/tarifas';
 import './RackHotelero.css';
 
 export default function RackHotelero() {
+  const [parametros] = useSearchParams();
   const { exito, error } = usarNotificaciones();
 
   const [pestana, setPestana] = useState('rack');
@@ -83,6 +85,15 @@ export default function RackHotelero() {
     cargarRack();
   }, [fechaInicio, dias, mesSeleccionado, filtroEstado]);
 
+  useEffect(() => {
+    const reservaUrl = parametros.get('reserva');
+    if (reservaUrl) {
+      api.obtener(`/reservas/${Number(reservaUrl)}`)
+        .then((det) => setDetalleReserva(det))
+        .catch((err) => error(err.message));
+    }
+  }, [parametros]);
+
   const listaDias = useMemo(() => {
     const arr = [];
     const base = new Date(`${fechaInicio}T00:00:00`);
@@ -105,9 +116,73 @@ export default function RackHotelero() {
     return `${anio}-${mes}-${dia}T${hh}:${mm}`;
   };
 
+  const tiposHabitacionDisponibles = useMemo(() => {
+    const mapa = new Map();
+    for (const h of rack?.habitaciones || []) {
+      if (!mapa.has(h.tipoHabitacionId)) {
+        mapa.set(h.tipoHabitacionId, { tipoHabitacionId: h.tipoHabitacionId, nombre: h.tipoNombre });
+      }
+    }
+    return Array.from(mapa.values());
+  }, [rack]);
+
+  const obtenerHabitacionesDisponibles = (esWalkIn, entradaIso, salidaIso, tipoHabitacionId = null, indiceActual = -1, habitacionesActuales = []) => {
+    const lista = rack?.habitaciones || [];
+    const iniSel = entradaIso ? new Date(entradaIso) : null;
+    const finSel = salidaIso ? new Date(salidaIso) : null;
+    const validarCruceFechas = !esWalkIn && iniSel && finSel && !Number.isNaN(iniSel.getTime()) && !Number.isNaN(finSel.getTime()) && finSel > iniSel;
+
+    const idsUsadosEnOtrasFilas = new Set(
+      habitacionesActuales
+        .filter((_, idx) => idx !== indiceActual)
+        .map((h) => Number(h.habitacionId))
+        .filter((id) => id > 0)
+    );
+
+    return lista.filter((h) => {
+      if (h.estadoOperativo === 'BLOQUEADA') return false;
+      if (esWalkIn && h.estadoOperativo !== 'DISPONIBLE') return false;
+      if (idsUsadosEnOtrasFilas.has(h.habitacionId)) return false;
+      if (tipoHabitacionId && Number(h.tipoHabitacionId) !== Number(tipoHabitacionId)) return false;
+
+      if (validarCruceFechas) {
+        const hayCruce = (rack?.asignaciones || []).some((a) => {
+          if (a.habitacionId !== h.habitacionId) return false;
+          if (!['PENDIENTE', 'CONFIRMADA', 'EN_CASA'].includes(a.estado)) return false;
+          const aIni = new Date(a.fechaInicio);
+          const aFin = new Date(a.fechaFin);
+          return aIni < finSel && aFin > iniSel;
+        });
+        if (hayCruce) return false;
+      }
+
+      return true;
+    });
+  };
+
+  const calcularPrecioItemPorFechas = (tipoHabitacionId, entradaIso, salidaIso) => {
+    const tarifasTipo = tarifas.filter((t) => Number(t.tipoHabitacionId) === Number(tipoHabitacionId));
+    return calcularDesgloseTarifas(entradaIso, salidaIso, tarifasTipo);
+  };
+
+  const sincronizarHabitaciones = (esWalkIn, entradaIso, salidaIso, listaActual) => {
+    return listaActual.map((item, idx, arr) => {
+      const habObj = rack?.habitaciones?.find((h) => h.habitacionId === Number(item.habitacionId));
+      const tipoId = item.tipoHabitacionId || habObj?.tipoHabitacionId || '';
+      const disp = obtenerHabitacionesDisponibles(esWalkIn, entradaIso, salidaIso, tipoId, idx, arr);
+      const sigueLibre = disp.some((h) => h.habitacionId === Number(item.habitacionId));
+      const nuevoHabId = sigueLibre ? item.habitacionId : (disp[0]?.habitacionId || '');
+
+      if (!item.tarifaId) {
+        const calc = calcularPrecioItemPorFechas(tipoId, entradaIso, salidaIso);
+        return { ...item, habitacionId: nuevoHabId, precioPactado: calc.totalPrecio };
+      }
+
+      return { ...item, habitacionId: nuevoHabId };
+    });
+  };
+
   const abrirModalCrear = (esWalkIn = false, habitacionPrevia = null, fechaPrevia = null) => {
-    const habDefault = habitacionPrevia || rack?.habitaciones?.[0];
-    const tarifaDefault = tarifas.find((t) => t.tipoHabitacionId === habDefault?.tipoHabitacionId);
     const ahora = new Date();
     const hh = String(ahora.getHours()).padStart(2, '0');
     const mm = String(ahora.getMinutes()).padStart(2, '0');
@@ -117,9 +192,14 @@ export default function RackHotelero() {
       ? `${fechaPrevia}T${hh}:${mm}`
       : ahoraLocal;
 
-    const salida = tarifaDefault?.modalidad === 'HORAS' && tarifaDefault.cantidadHoras
-      ? sumarHorasInputLocal(entrada, tarifaDefault.cantidadHoras)
-      : sumarHorasInputLocal(entrada, 24);
+    const salida = sumarHorasInputLocal(entrada, 24);
+    const disponibles = obtenerHabitacionesDisponibles(esWalkIn, entrada, salida);
+    const habDefault = habitacionPrevia
+      ? (disponibles.find((h) => h.habitacionId === habitacionPrevia.habitacionId) || disponibles[0] || habitacionPrevia)
+      : disponibles[0];
+
+    const tipoDefaultId = habDefault?.tipoHabitacionId || tiposHabitacionDisponibles[0]?.tipoHabitacionId || '';
+    const calc = calcularPrecioItemPorFechas(tipoDefaultId, entrada, salida);
 
     setModalNueva({
       esWalkIn,
@@ -130,11 +210,12 @@ export default function RackHotelero() {
       esReservaGrupal: false,
       usarFolioMaestro: false,
       observaciones: '',
-      habitaciones: habDefault
+      habitaciones: tipoDefaultId
         ? [{
-            habitacionId: habDefault.habitacionId,
-            tarifaId: tarifaDefault?.tarifaId || '',
-            precioPactado: tarifaDefault?.precio ?? 0,
+            tipoHabitacionId: tipoDefaultId,
+            habitacionId: habDefault?.habitacionId || '',
+            tarifaId: '',
+            precioPactado: calc.totalPrecio,
             cantidadLlavesEntregadas: 1,
             placaVehiculo: '',
             vehiculoDetalle: '',
@@ -169,6 +250,10 @@ export default function RackHotelero() {
 
   const enviarReserva = async (e) => {
     e.preventDefault();
+    if (!modalNueva.habitaciones.length || modalNueva.habitaciones.some((h) => !h.habitacionId)) {
+      error('Seleccione un tipo y una habitación disponible para continuar.');
+      return;
+    }
     try {
       const cuerpo = {
         huespedTitularId: Number(modalNueva.huespedTitularId),
@@ -703,7 +788,8 @@ export default function RackHotelero() {
                       const nuevaSalida = primeraTarifa?.modalidad === 'HORAS' && primeraTarifa.cantidadHoras
                         ? sumarHorasInputLocal(nuevaEntrada, primeraTarifa.cantidadHoras)
                         : modalNueva.fechaSalidaProgramada;
-                      setModalNueva({ ...modalNueva, fechaEntradaProgramada: nuevaEntrada, fechaSalidaProgramada: nuevaSalida });
+                      const habsActualizadas = sincronizarHabitaciones(modalNueva.esWalkIn, nuevaEntrada, nuevaSalida, modalNueva.habitaciones);
+                      setModalNueva({ ...modalNueva, fechaEntradaProgramada: nuevaEntrada, fechaSalidaProgramada: nuevaSalida, habitaciones: habsActualizadas });
                     }}
                     required
                   />
@@ -715,7 +801,11 @@ export default function RackHotelero() {
                   type="datetime-local"
                   className="campo-entrada"
                   value={modalNueva.fechaSalidaProgramada}
-                  onChange={(e) => setModalNueva({ ...modalNueva, fechaSalidaProgramada: e.target.value })}
+                  onChange={(e) => {
+                    const nuevaSalida = e.target.value;
+                    const habsActualizadas = sincronizarHabitaciones(modalNueva.esWalkIn, modalNueva.fechaEntradaProgramada, nuevaSalida, modalNueva.habitaciones);
+                    setModalNueva({ ...modalNueva, fechaSalidaProgramada: nuevaSalida, habitaciones: habsActualizadas });
+                  }}
                   required
                 />
               </div>
@@ -747,17 +837,27 @@ export default function RackHotelero() {
                   type="button"
                   className="boton boton-secundario boton-pequeno"
                   onClick={() => {
-                    const hab = rack?.habitaciones?.[0];
-                    const tHab = tarifas.find((t) => t.tipoHabitacionId === hab?.tipoHabitacionId);
+                    const disponibles = obtenerHabitacionesDisponibles(
+                      modalNueva.esWalkIn,
+                      modalNueva.fechaEntradaProgramada,
+                      modalNueva.fechaSalidaProgramada,
+                      null,
+                      modalNueva.habitaciones.length,
+                      modalNueva.habitaciones
+                    );
+                    const hab = disponibles[0];
+                    const tipoId = hab?.tipoHabitacionId || tiposHabitacionDisponibles[0]?.tipoHabitacionId || '';
+                    const calc = calcularPrecioItemPorFechas(tipoId, modalNueva.fechaEntradaProgramada, modalNueva.fechaSalidaProgramada);
                     setModalNueva({
                       ...modalNueva,
                       esReservaGrupal: true,
                       habitaciones: [
                         ...modalNueva.habitaciones,
                         {
+                          tipoHabitacionId: tipoId,
                           habitacionId: hab?.habitacionId || '',
-                          tarifaId: tHab?.tarifaId || '',
-                          precioPactado: tHab?.precio ?? 0,
+                          tarifaId: '',
+                          precioPactado: calc.totalPrecio,
                           cantidadLlavesEntregadas: 1,
                           placaVehiculo: '',
                           vehiculoDetalle: '',
@@ -773,64 +873,149 @@ export default function RackHotelero() {
 
               {modalNueva.habitaciones.map((item, idx) => {
                 const habObj = rack?.habitaciones?.find((h) => h.habitacionId === Number(item.habitacionId));
-                const tarifasHab = tarifas.filter((t) => !habObj || t.tipoHabitacionId === habObj.tipoHabitacionId);
+                const tipoActualId = item.tipoHabitacionId || habObj?.tipoHabitacionId || '';
+                const habitacionesDelTipo = obtenerHabitacionesDisponibles(
+                  modalNueva.esWalkIn,
+                  modalNueva.fechaEntradaProgramada,
+                  modalNueva.fechaSalidaProgramada,
+                  tipoActualId,
+                  idx,
+                  modalNueva.habitaciones
+                );
+                const tarifasHab = tarifas.filter((t) => !tipoActualId || Number(t.tipoHabitacionId) === Number(tipoActualId));
+                const desgloseAuto = !item.tarifaId
+                  ? calcularPrecioItemPorFechas(tipoActualId, modalNueva.fechaEntradaProgramada, modalNueva.fechaSalidaProgramada)
+                  : null;
 
                 return (
                   <div key={idx} style={{ padding: 10, border: '1px solid var(--borde-suave)', borderRadius: 8, marginBottom: 8, background: 'var(--fondo-sutil)' }}>
+                    {modalNueva.habitaciones.length > 1 && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                        <strong style={{ fontSize: 12, color: 'var(--texto-secundario)' }}>Habitación #{idx + 1}</strong>
+                        <button
+                          type="button"
+                          className="boton boton-secundario boton-pequeno"
+                          onClick={() => {
+                            const restantes = modalNueva.habitaciones.filter((_, i) => i !== idx);
+                            setModalNueva({ ...modalNueva, habitaciones: restantes, esReservaGrupal: restantes.length > 1 });
+                          }}
+                        >
+                          <XCircle size={13} /> Quitar
+                        </button>
+                      </div>
+                    )}
+
                     <div className="fila-formulario">
-                      <div className="campo-grupo" style={{ marginBottom: 4 }}>
-                        <label className="campo-etiqueta">Habitación</label>
+                      <div className="campo-grupo" style={{ marginBottom: 8 }}>
+                        <label className="campo-etiqueta">Tipo de Habitación</label>
+                        <select
+                          className="campo-seleccion"
+                          value={tipoActualId}
+                          onChange={(e) => {
+                            const nuevoTipoId = Number(e.target.value);
+                            const dispTipo = obtenerHabitacionesDisponibles(
+                              modalNueva.esWalkIn,
+                              modalNueva.fechaEntradaProgramada,
+                              modalNueva.fechaSalidaProgramada,
+                              nuevoTipoId,
+                              idx,
+                              modalNueva.habitaciones
+                            );
+                            const primeraHab = dispTipo[0];
+                            const calc = calcularPrecioItemPorFechas(nuevoTipoId, modalNueva.fechaEntradaProgramada, modalNueva.fechaSalidaProgramada);
+                            const copia = [...modalNueva.habitaciones];
+                            copia[idx] = {
+                              ...copia[idx],
+                              tipoHabitacionId: nuevoTipoId,
+                              habitacionId: primeraHab?.habitacionId || '',
+                              tarifaId: '',
+                              precioPactado: calc.totalPrecio
+                            };
+                            setModalNueva({ ...modalNueva, habitaciones: copia });
+                          }}
+                          required
+                        >
+                          <option value="">Seleccione un tipo...</option>
+                          {tiposHabitacionDisponibles.map((tp) => {
+                            const cantDisp = obtenerHabitacionesDisponibles(
+                              modalNueva.esWalkIn,
+                              modalNueva.fechaEntradaProgramada,
+                              modalNueva.fechaSalidaProgramada,
+                              tp.tipoHabitacionId,
+                              idx,
+                              modalNueva.habitaciones
+                            ).length;
+                            return (
+                              <option key={tp.tipoHabitacionId} value={tp.tipoHabitacionId}>
+                                {tp.nombre} ({cantDisp} disp.)
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+
+                      <div className="campo-grupo" style={{ marginBottom: 8 }}>
+                        <label className="campo-etiqueta">Habitación Disponible</label>
                         <select
                           className="campo-seleccion"
                           value={item.habitacionId}
                           onChange={(e) => {
                             const idHab = Number(e.target.value);
-                            const hSel = rack?.habitaciones?.find((h) => h.habitacionId === idHab);
-                            const tDef = tarifas.find((t) => t.tipoHabitacionId === hSel?.tipoHabitacionId);
                             const copia = [...modalNueva.habitaciones];
-                            copia[idx] = { ...copia[idx], habitacionId: idHab, tarifaId: tDef?.tarifaId || '', precioPactado: tDef?.precio ?? 0 };
+                            copia[idx] = { ...copia[idx], habitacionId: idHab };
                             setModalNueva({ ...modalNueva, habitaciones: copia });
                           }}
+                          required
                         >
-                          {rack?.habitaciones?.map((h) => (
-                            <option key={h.habitacionId} value={h.habitacionId}>
-                              Hab. {h.numero} ({h.tipoNombre}) - {h.estadoOperativo}
-                            </option>
-                          ))}
+                          {habitacionesDelTipo.length === 0 ? (
+                            <option value="">Sin habitaciones disponibles de este tipo</option>
+                          ) : (
+                            habitacionesDelTipo.map((h) => (
+                              <option key={h.habitacionId} value={h.habitacionId}>
+                                Hab. {h.numero} · Piso {h.piso} ({h.estadoLimpieza})
+                              </option>
+                            ))
+                          )}
                         </select>
                       </div>
+                    </div>
 
-                      <div className="campo-grupo" style={{ marginBottom: 4 }}>
+                    <div className="fila-formulario">
+                      <div className="campo-grupo" style={{ marginBottom: 8 }}>
                         <label className="campo-etiqueta">Tarifa</label>
                         <select
                           className="campo-seleccion"
                           value={item.tarifaId}
                           onChange={(e) => {
                             const tId = e.target.value;
-                            const tSel = tarifas.find((t) => t.tarifaId === Number(tId));
                             const copia = [...modalNueva.habitaciones];
+                            if (!tId) {
+                              const calc = calcularPrecioItemPorFechas(tipoActualId, modalNueva.fechaEntradaProgramada, modalNueva.fechaSalidaProgramada);
+                              copia[idx] = { ...copia[idx], tarifaId: '', precioPactado: calc.totalPrecio };
+                              setModalNueva({ ...modalNueva, habitaciones: copia });
+                              return;
+                            }
+                            const tSel = tarifas.find((t) => t.tarifaId === Number(tId));
+                            const horasTarifa = tSel?.modalidad === 'HORAS' && tSel.cantidadHoras ? tSel.cantidadHoras : 24;
+                            const nuevaSalida = sumarHorasInputLocal(modalNueva.fechaEntradaProgramada, horasTarifa);
                             copia[idx] = {
                               ...copia[idx],
                               tarifaId: tId,
                               precioPactado: tSel ? tSel.precio : copia[idx].precioPactado
                             };
-                            let nuevaSalida = modalNueva.fechaSalidaProgramada;
-                            if (tSel?.modalidad === 'HORAS' && tSel.cantidadHoras) {
-                              nuevaSalida = sumarHorasInputLocal(modalNueva.fechaEntradaProgramada, tSel.cantidadHoras);
-                            }
                             setModalNueva({ ...modalNueva, habitaciones: copia, fechaSalidaProgramada: nuevaSalida });
                           }}
                         >
-                          <option value="">Precio manual (sin tarifa)</option>
+                          <option value="">Automático según fechas</option>
                           {tarifasHab.map((t) => (
                             <option key={t.tarifaId} value={t.tarifaId}>
-                              {t.modalidad === 'HORAS' ? `${t.cantidadHoras} horas` : 'Por Noche'} — {formatearMoneda(t.precio)}
+                              Solo {t.modalidad === 'HORAS' ? `${t.cantidadHoras} horas` : 'Por Noche'} — {formatearMoneda(t.precio)}
                             </option>
                           ))}
                         </select>
                       </div>
 
-                      <div className="campo-grupo" style={{ marginBottom: 4 }}>
+                      <div className="campo-grupo" style={{ marginBottom: 8 }}>
                         <label className="campo-etiqueta">Precio Pactado</label>
                         <input
                           type="number"
@@ -846,6 +1031,22 @@ export default function RackHotelero() {
                         />
                       </div>
                     </div>
+
+                    {desgloseAuto && desgloseAuto.totalHoras > 0 && (
+                      <div className="reserva-desglose-tarifa">
+                        {desgloseAuto.desglose.length > 0 ? (
+                          <span>
+                            <strong>Cálculo ({desgloseAuto.totalHoras}h):</strong>{' '}
+                            {desgloseAuto.desglose
+                              .map((d) => `${d.etiqueta} × ${d.cantidad} (${formatearMoneda(d.subtotal)})`)
+                              .join(' + ')}{' '}
+                            = <strong>{formatearMoneda(desgloseAuto.totalPrecio)}</strong>
+                          </span>
+                        ) : (
+                          <span>Sin tarifas configuradas para este tipo ({desgloseAuto.totalHoras}h). Ingrese precio manual.</span>
+                        )}
+                      </div>
+                    )}
 
                     <div className="fila-formulario">
                       <div className="campo-grupo" style={{ marginBottom: 0 }}>

@@ -97,11 +97,15 @@ public class ServicioFolios
     {
         var cargo = await _contexto.FolioCargos
             .Include(c => c.Folio)
+            .Include(c => c.Comprobante)
             .FirstOrDefaultAsync(c => c.FolioCargoId == folioCargoId)
             ?? throw new ExcepcionNegocio("Cargo no encontrado.", 404);
 
         if (cargo.Anulado)
             throw new ExcepcionNegocio("No se puede aplicar descuento a un cargo anulado.");
+
+        if (cargo.Comprobante != null && cargo.Comprobante.Estado == "EMITIDO")
+            throw new ExcepcionNegocio($"Este cargo ya tiene el comprobante {cargo.Comprobante.Serie}-{cargo.Comprobante.Numero:D6} emitido. Anule primero el comprobante para modificarlo.");
 
         if (cargo.Folio?.Estado != "ABIERTO")
             throw new ExcepcionNegocio("El folio no está abierto.");
@@ -128,11 +132,15 @@ public class ServicioFolios
     {
         var cargo = await _contexto.FolioCargos
             .Include(c => c.Folio)
+            .Include(c => c.Comprobante)
             .FirstOrDefaultAsync(c => c.FolioCargoId == folioCargoId)
             ?? throw new ExcepcionNegocio("Cargo no encontrado.", 404);
 
         if (cargo.Anulado)
             throw new ExcepcionNegocio("El cargo ya está anulado.");
+
+        if (cargo.Comprobante != null && cargo.Comprobante.Estado == "EMITIDO")
+            throw new ExcepcionNegocio($"Este cargo ya tiene el comprobante {cargo.Comprobante.Serie}-{cargo.Comprobante.Numero:D6} emitido. Anule primero el comprobante para anular el cargo.");
 
         if (cargo.Folio?.Estado == "ANULADO")
             throw new ExcepcionNegocio("El folio está anulado.");
@@ -249,7 +257,50 @@ public class ServicioFolios
             .Select(c => (int?)c.Numero)
             .MaxAsync() ?? 0;
 
-        var total = solicitud.MontoTotal ?? folio.TotalCargos;
+        var cargosSeleccionados = new List<FolioCargo>();
+        decimal total;
+
+        if (solicitud.TipoComprobante != "NOTA_CREDITO")
+        {
+            var cargosFolio = await _contexto.FolioCargos
+                .Include(c => c.Comprobante)
+                .Where(c => c.FolioId == folioId && !c.Anulado)
+                .OrderBy(c => c.FechaCargo)
+                .ToListAsync();
+
+            var cargosDisponibles = cargosFolio
+                .Where(c => c.ComprobanteId == null || c.Comprobante?.Estado == "ANULADO")
+                .ToList();
+
+            if (solicitud.FolioCargoIds != null && solicitud.FolioCargoIds.Count > 0)
+            {
+                var idsSolicitados = solicitud.FolioCargoIds.Distinct().ToList();
+                foreach (var cargoId in idsSolicitados)
+                {
+                    var cargo = cargosFolio.FirstOrDefault(c => c.FolioCargoId == cargoId)
+                        ?? throw new ExcepcionNegocio($"El cargo #{cargoId} no pertenece a esta cuenta o está anulado.");
+
+                    if (cargo.ComprobanteId != null && cargo.Comprobante?.Estado == "EMITIDO")
+                        throw new ExcepcionNegocio($"El cargo '{cargo.Descripcion}' ya fue asignado al comprobante {cargo.Comprobante.Serie}-{cargo.Comprobante.Numero:D6}.");
+
+                    cargosSeleccionados.Add(cargo);
+                }
+            }
+            else
+            {
+                cargosSeleccionados = cargosDisponibles;
+            }
+
+            if (cargosSeleccionados.Count == 0)
+                throw new ExcepcionNegocio("Debe asignar al menos un producto o cargo pendiente para emitir el comprobante.");
+
+            total = Math.Round(cargosSeleccionados.Sum(c => (c.Cantidad * c.PrecioUnitario) - c.Descuento), 2);
+        }
+        else
+        {
+            total = solicitud.MontoTotal ?? folio.TotalCargos;
+        }
+
         if (total <= 0)
             throw new ExcepcionNegocio("El monto total del comprobante debe ser mayor a cero.");
 
@@ -278,6 +329,16 @@ public class ServicioFolios
         _contexto.Comprobantes.Add(comprobante);
         await _contexto.SaveChangesAsync();
 
+        if (cargosSeleccionados.Count > 0)
+        {
+            foreach (var cargo in cargosSeleccionados)
+            {
+                cargo.ComprobanteId = comprobante.ComprobanteId;
+            }
+            await _contexto.SaveChangesAsync();
+            comprobante.Cargos = cargosSeleccionados;
+        }
+
         // Vincular pagos sin comprobante de este folio si aplica
         var pagosSinComprobante = await _contexto.Pagos
             .Where(p => p.FolioId == folioId && !p.Anulado && p.ComprobanteId == null)
@@ -301,6 +362,14 @@ public class ServicioFolios
             throw new ExcepcionNegocio("El comprobante ya se encuentra anulado.");
 
         comprobante.Estado = "ANULADO";
+        var cargosVinculados = await _contexto.FolioCargos
+            .Where(c => c.ComprobanteId == comprobanteId)
+            .ToListAsync();
+        foreach (var cargo in cargosVinculados)
+        {
+            cargo.ComprobanteId = null;
+        }
+
         await _contexto.SaveChangesAsync();
 
         await _auditoria.RegistrarAsync(
