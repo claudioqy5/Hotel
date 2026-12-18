@@ -9,12 +9,14 @@ import {
   KeyRound,
   LogIn,
   LogOut,
-  XCircle
+  XCircle,
+  Clock
 } from 'lucide-react';
 import { api } from '../servicios/clienteApi';
 import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import InsigniaEstado from '../componentes/InsigniaEstado';
 import ModalBase from '../componentes/ModalBase';
+import DetalleCuentaPanel from '../componentes/DetalleCuentaPanel';
 import {
   etiquetaTipoCuenta,
   fechaInputHoy,
@@ -24,6 +26,29 @@ import {
 } from '../utilidades/formato';
 import { calcularDesgloseTarifas } from '../utilidades/tarifas';
 import './RackHotelero.css';
+
+function formatearCuentaRegresiva(fechaFin, ahoraMs) {
+  if (!fechaFin) return null;
+  const finMs = new Date(fechaFin).getTime();
+  if (Number.isNaN(finMs)) return null;
+
+  const diffMs = finMs - ahoraMs;
+  const vencido = diffMs <= 0;
+  const porVencer = !vencido && diffMs <= 30 * 60 * 1000;
+  const totalSeg = Math.floor(Math.abs(diffMs) / 1000);
+  const horas = Math.floor(totalSeg / 3600);
+  const minutos = Math.floor((totalSeg % 3600) / 60);
+  const segundos = totalSeg % 60;
+  const reloj = `${String(horas).padStart(2, '0')}:${String(minutos).padStart(2, '0')}:${String(segundos).padStart(2, '0')}`;
+
+  return {
+    vencido,
+    porVencer,
+    reloj,
+    textoCorto: vencido ? `Venc. ${reloj}` : reloj,
+    textoLargo: vencido ? `Excedido ${reloj}` : `Restante ${reloj}`
+  };
+}
 
 export default function RackHotelero() {
   const [parametros] = useSearchParams();
@@ -57,9 +82,16 @@ export default function RackHotelero() {
 
   // Modal detalle reserva
   const [detalleReserva, setDetalleReserva] = useState(null);
+  const [cuentaModalId, setCuentaModalId] = useState(null);
   const [modalRoomMove, setModalRoomMove] = useState(null);
   const [modalAcompanante, setModalAcompanante] = useState(null);
   const [modalLlaves, setModalLlaves] = useState(null);
+  const [ahoraMs, setAhoraMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setAhoraMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
 
   const cargarRack = async () => {
     try {
@@ -88,6 +120,7 @@ export default function RackHotelero() {
   useEffect(() => {
     const reservaUrl = parametros.get('reserva');
     if (reservaUrl) {
+      setCuentaModalId(null);
       api.obtener(`/reservas/${Number(reservaUrl)}`)
         .then((det) => setDetalleReserva(det))
         .catch((err) => error(err.message));
@@ -225,10 +258,13 @@ export default function RackHotelero() {
     });
   };
 
-  const abrirDetalle = async (reservaId) => {
+  const abrirDetalle = async (reservaId, reiniciarCuenta = true) => {
     try {
       const det = await api.obtener(`/reservas/${reservaId}`);
       setDetalleReserva(det);
+      if (reiniciarCuenta) {
+        setCuentaModalId(null);
+      }
     } catch (err) {
       error(err.message);
     }
@@ -416,6 +452,50 @@ export default function RackHotelero() {
 
   const hoyIso = fechaInputHoy(0);
 
+  const estadiaActivaPorHab = useMemo(() => {
+    const mapa = new Map();
+    const fuente = rack?.estadiasActivas || (rack?.asignaciones || []).filter((a) => a.estado === 'EN_CASA');
+    for (const est of fuente) {
+      if (!mapa.has(est.habitacionId)) {
+        mapa.set(est.habitacionId, est);
+      }
+    }
+    return mapa;
+  }, [rack]);
+
+  const celdaCronoPorClave = useMemo(() => {
+    const mapa = new Map();
+    if (!rack?.asignaciones?.length || listaDias.length === 0) return mapa;
+
+    for (const a of rack.asignaciones) {
+      if (a.estado !== 'EN_CASA') continue;
+      const ini = new Date(a.fechaInicio);
+      const fin = new Date(a.fechaFin);
+      let isoHoyEnRango = null;
+      let ultimoIso = null;
+
+      for (const d of listaDias) {
+        const iso = d.toISOString().slice(0, 10);
+        const diaInicio = new Date(`${iso}T00:00:00`);
+        const diaFin = new Date(`${iso}T23:59:59`);
+        if (ini <= diaFin && fin > diaInicio) {
+          ultimoIso = iso;
+          if (iso === hoyIso) isoHoyEnRango = iso;
+        }
+      }
+
+      const elegido = isoHoyEnRango || ultimoIso;
+      if (elegido) {
+        mapa.set(`${a.habitacionId}-${a.reservaId}`, elegido);
+      }
+    }
+    return mapa;
+  }, [rack, listaDias, hoyIso]);
+
+  const cuentaDetalleModal = detalleReserva?.estado === 'EN_CASA'
+    ? formatearCuentaRegresiva(detalleReserva.fechaSalidaProgramada, ahoraMs)
+    : null;
+
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
@@ -490,16 +570,32 @@ export default function RackHotelero() {
                 </tr>
               </thead>
               <tbody>
-                {rack.habitaciones.map((hab) => (
+                {rack.habitaciones.map((hab) => {
+                  const estadiaHab = estadiaActivaPorHab.get(hab.habitacionId);
+                  const cuentaHab = estadiaHab ? formatearCuentaRegresiva(estadiaHab.fechaFin, ahoraMs) : null;
+
+                  return (
                   <tr key={hab.habitacionId}>
                     <td className="rack-celda-hab">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                         <strong>Hab. {hab.numero}</strong>
                         <InsigniaEstado valor={hab.estadoLimpieza} />
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--texto-tenue)' }}>
                         {hab.tipoNombre} · Piso {hab.piso}
                       </div>
+                      {estadiaHab && cuentaHab && (
+                        <button
+                          type="button"
+                          className={`rack-hab-crono ${cuentaHab.vencido ? 'vencido' : cuentaHab.porVencer ? 'por-vencer' : ''}`}
+                          onClick={() => abrirDetalle(estadiaHab.reservaId)}
+                          title={`${estadiaHab.huesped} · Salida: ${formatearFechaHora(estadiaHab.fechaFin)}`}
+                        >
+                          <Clock size={10} />
+                          <span className="rack-hab-crono-huesped">{estadiaHab.huesped.split(' ')[0]}</span>
+                          <span className="numeros-tabulares">{cuentaHab.textoCorto}</span>
+                        </button>
+                      )}
                     </td>
 
                     {listaDias.map((d) => {
@@ -514,6 +610,13 @@ export default function RackHotelero() {
                         return ini <= diaFin && fin > diaInicio;
                       });
 
+                      const mostrarCronoBloque =
+                        reservaEnCelda?.estado === 'EN_CASA' &&
+                        celdaCronoPorClave.get(`${hab.habitacionId}-${reservaEnCelda.reservaId}`) === iso;
+                      const cuentaBloque = mostrarCronoBloque
+                        ? formatearCuentaRegresiva(reservaEnCelda.fechaFin, ahoraMs)
+                        : null;
+
                       return (
                         <td
                           key={iso}
@@ -525,20 +628,32 @@ export default function RackHotelero() {
                               abrirModalCrear(false, hab, iso);
                             }
                           }}
-                          title={reservaEnCelda ? `${reservaEnCelda.codigoReserva} - ${reservaEnCelda.huesped}` : `Reservar Hab. ${hab.numero} (${iso})`}
+                          title={
+                            reservaEnCelda
+                              ? `${reservaEnCelda.codigoReserva} - ${reservaEnCelda.huesped}${cuentaBloque ? ` (${cuentaBloque.textoLargo})` : ''}`
+                              : `Reservar Hab. ${hab.numero} (${iso})`
+                          }
                         >
                           {reservaEnCelda && (
-                            <div className={`rack-bloque ${reservaEnCelda.estado}`}>
-                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            <div
+                              className={`rack-bloque ${reservaEnCelda.estado} ${cuentaBloque ? 'con-crono' : ''} ${cuentaBloque?.vencido ? 'vencido' : cuentaBloque?.porVencer ? 'por-vencer' : ''}`}
+                            >
+                              <span className="rack-bloque-nombre">
                                 {reservaEnCelda.huesped.split(' ')[0]}
                               </span>
+                              {cuentaBloque && (
+                                <span className="rack-bloque-crono numeros-tabulares">
+                                  <Clock size={9} /> {cuentaBloque.textoCorto}
+                                </span>
+                              )}
                             </div>
                           )}
                         </td>
                       );
                     })}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -706,7 +821,12 @@ export default function RackHotelero() {
                 </tr>
               </thead>
               <tbody>
-                {reservas.map((r) => (
+                {reservas.map((r) => {
+                  const estadoR = r.Estado || r.estado;
+                  const cuentaFila = estadoR === 'EN_CASA'
+                    ? formatearCuentaRegresiva(r.fechaSalidaProgramada, ahoraMs)
+                    : null;
+                  return (
                   <tr key={r.reservaId}>
                     <td>
                       <strong>{r.codigoReserva}</strong>
@@ -715,16 +835,24 @@ export default function RackHotelero() {
                     <td>{r.huespedTitular?.nombreCompleto}</td>
                     <td>{r.habitaciones.filter((h) => h.estado !== 'CANCELADA').map((h) => h.numeroHabitacion).join(', ')}</td>
                     <td>{r.canal}</td>
-                    <td>{formatearFecha(r.fechaEntradaProgramada)}</td>
-                    <td>{formatearFecha(r.fechaSalidaProgramada)}</td>
-                    <td><InsigniaEstado valor={r.Estado || r.estado} /></td>
+                    <td>{formatearFechaHora(r.fechaEntradaProgramada)}</td>
+                    <td>
+                      <div>{formatearFechaHora(r.fechaSalidaProgramada)}</div>
+                      {cuentaFila && (
+                        <div className={`rack-crono-pill ${cuentaFila.vencido ? 'vencido' : cuentaFila.porVencer ? 'por-vencer' : ''}`}>
+                          <Clock size={10} /> <span className="numeros-tabulares">{cuentaFila.textoLargo}</span>
+                        </div>
+                      )}
+                    </td>
+                    <td><InsigniaEstado valor={estadoR} /></td>
                     <td>
                       <button type="button" className="boton boton-secundario boton-pequeno" onClick={() => abrirDetalle(r.reservaId)}>
                         Gestionar
                       </button>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -1152,12 +1280,17 @@ export default function RackHotelero() {
       <ModalBase
         abierto={!!detalleReserva}
         titulo={`Reserva ${detalleReserva?.codigoReserva || ''}`}
-        alCerrar={() => setDetalleReserva(null)}
+        alCerrar={() => {
+          setDetalleReserva(null);
+          setCuentaModalId(null);
+        }}
         grande
+        claseVentana={cuentaModalId ? 'con-cuenta' : ''}
       >
         {detalleReserva && (
-          <div style={{ display: 'grid', gap: 16 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
+          <div className={`reserva-modal-disposicion ${cuentaModalId ? 'con-cuenta' : ''}`}>
+            <div className="reserva-modal-izquierda">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
               <div>
                 <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--texto-principal)' }}>
                   {detalleReserva.huespedTitular?.nombres} {detalleReserva.huespedTitular?.apellidos}
@@ -1167,6 +1300,11 @@ export default function RackHotelero() {
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                {cuentaDetalleModal && (
+                  <span className={`rack-crono-pill grande ${cuentaDetalleModal.vencido ? 'vencido' : cuentaDetalleModal.porVencer ? 'por-vencer' : ''}`}>
+                    <Clock size={12} /> <span className="numeros-tabulares">{cuentaDetalleModal.textoLargo}</span>
+                  </span>
+                )}
                 <InsigniaEstado valor={detalleReserva.estado} />
                 {(detalleReserva.estado === 'CONFIRMADA' || detalleReserva.estado === 'PENDIENTE') && (
                   <>
@@ -1222,42 +1360,37 @@ export default function RackHotelero() {
               <div>
                 <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>Cuentas Asociadas</div>
                 <div style={{ display: 'grid', gap: 8 }}>
-                  {detalleReserva.folios.map((f) => (
-                    <Link
-                      key={f.folioId}
-                      to={`/folios?id=${f.folioId}`}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 12,
-                        padding: '10px 14px',
-                        border: '1px solid var(--borde-suave)',
-                        borderRadius: 8,
-                        background: '#ffffff',
-                        textDecoration: 'none',
-                        color: 'var(--texto-principal)'
-                      }}
-                    >
-                      <div style={{ fontSize: 13 }}>
-                        <strong>Cuenta #{f.folioId}</strong>{' '}
-                        <span style={{ color: 'var(--texto-tenue)' }}>· {etiquetaTipoCuenta(f.tipoFolio)}</span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <span
-                          className="numeros-tabulares"
-                          style={{
-                            fontSize: 13,
-                            fontWeight: 700,
-                            color: f.saldoPendiente > 0 ? 'var(--peligro)' : 'var(--exito)'
-                          }}
-                        >
-                          Saldo: {formatearMoneda(f.saldoPendiente)}
-                        </span>
-                        <span className="boton boton-secundario boton-pequeno">Ver cuenta</span>
-                      </div>
-                    </Link>
-                  ))}
+                  {detalleReserva.folios.map((f) => {
+                    const estaAbierta = cuentaModalId === f.folioId;
+                    return (
+                      <button
+                        key={f.folioId}
+                        type="button"
+                        className={`reserva-cuenta-fila ${estaAbierta ? 'activa' : ''}`}
+                        onClick={() => setCuentaModalId((prev) => (prev === f.folioId ? null : f.folioId))}
+                      >
+                        <div style={{ fontSize: 13 }}>
+                          <strong>Cuenta #{f.folioId}</strong>{' '}
+                          <span style={{ color: 'var(--texto-tenue)' }}>· {etiquetaTipoCuenta(f.tipoFolio)}</span>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                          <span
+                            className="numeros-tabulares"
+                            style={{
+                              fontSize: 13,
+                              fontWeight: 700,
+                              color: f.saldoPendiente > 0 ? 'var(--peligro)' : 'var(--exito)'
+                            }}
+                          >
+                            Saldo: {formatearMoneda(f.saldoPendiente)}
+                          </span>
+                          <span className={`boton boton-pequeno ${estaAbierta ? 'boton-primario' : 'boton-secundario'}`}>
+                            {estaAbierta ? 'Ocultar cuenta' : 'Ver cuenta'}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1397,6 +1530,21 @@ export default function RackHotelero() {
                 ))}
               </div>
             </div>
+            </div>
+
+            {cuentaModalId && (
+              <div className="reserva-modal-cuenta-derecha">
+                <DetalleCuentaPanel
+                  folioId={cuentaModalId}
+                  enModal
+                  alCerrarPanel={() => setCuentaModalId(null)}
+                  alActualizar={async () => {
+                    await abrirDetalle(detalleReserva.reservaId, false);
+                    cargarRack();
+                  }}
+                />
+              </div>
+            )}
           </div>
         )}
       </ModalBase>

@@ -26,7 +26,7 @@
   background: var(--fondo-sutil);
   color: var(--texto-secundario);
   font-weight: 700;
-  min-width: 155px;
+  min-width: 175px;
   padding: 8px 12px !important;
   text-align: left;
   font-size: 12px;
@@ -84,11 +84,115 @@
   text-overflow: ellipsis;
 }
 
+.rack-bloque.con-crono {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  padding: 3px 7px;
+}
+
+.rack-bloque-nombre {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+}
+
+.rack-bloque-crono {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #e0f2fe;
+}
+
 .rack-bloque.EN_CASA { background: #1d4ed8; }
+.rack-bloque.EN_CASA.por-vencer { background: #d97706; }
+.rack-bloque.EN_CASA.vencido { background: #dc2626; }
+.rack-bloque.EN_CASA.vencido .rack-bloque-crono,
+.rack-bloque.EN_CASA.por-vencer .rack-bloque-crono {
+  color: #ffffff;
+}
 .rack-bloque.CONFIRMADA { background: #b45309; }
 .rack-bloque.PENDIENTE { background: #64748b; }
 .rack-bloque.CHECK_OUT { background: #15803d; opacity: 0.75; }
 .rack-celda-bloqueada { background: repeating-linear-gradient(45deg, #fee2e2, #fee2e2 6px, #fecaca 6px, #fecaca 12px); }
+
+.rack-hab-crono {
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.rack-hab-crono:hover {
+  background: #dbeafe;
+}
+
+.rack-hab-crono.por-vencer {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.rack-hab-crono.vencido {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.rack-hab-crono-huesped {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 68px;
+}
+
+.rack-crono-pill {
+  margin-top: 3px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.rack-crono-pill.grande {
+  margin-top: 0;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.rack-crono-pill.por-vencer {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.rack-crono-pill.vencido {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+}
 
 /* Calendario mensual */
 .mes-grilla {
@@ -163,6 +267,88 @@
   border: 1px dashed var(--borde-medio);
   font-size: 12px;
   color: var(--texto-secundario);
+}
+
+.reserva-modal-disposicion {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0;
+  align-items: start;
+}
+
+.reserva-modal-disposicion.con-cuenta {
+  grid-template-columns: minmax(360px, 1fr) minmax(440px, 1.15fr);
+  gap: 18px;
+  align-items: stretch;
+}
+
+.reserva-modal-izquierda {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  min-width: 0;
+}
+
+.reserva-modal-disposicion.con-cuenta .reserva-modal-izquierda {
+  max-height: calc(90vh - 110px);
+  max-height: calc(90dvh - 110px);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.reserva-modal-cuenta-derecha {
+  min-width: 0;
+  animation: deslizarCuentaDerecha 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes deslizarCuentaDerecha {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.reserva-cuenta-fila {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--borde-suave);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--texto-principal);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.reserva-cuenta-fila:hover {
+  border-color: var(--borde-medio);
+  box-shadow: var(--sombra-sm);
+}
+
+.reserva-cuenta-fila.activa {
+  border-color: var(--color-primario);
+  background: var(--color-primario-suave);
+}
+
+@media (max-width: 980px) {
+  .reserva-modal-disposicion.con-cuenta {
+    grid-template-columns: 1fr;
+  }
+
+  .reserva-modal-disposicion.con-cuenta .reserva-modal-izquierda {
+    max-height: none;
+    overflow-y: visible;
+    padding-right: 0;
+  }
 }
 
 @media (max-width: 760px) {

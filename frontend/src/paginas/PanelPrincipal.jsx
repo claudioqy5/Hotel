@@ -5,7 +5,8 @@ import {
   BedDouble,
   LogIn,
   LogOut,
-  Sparkles,
+  Wallet,
+  ShoppingBag,
   AlertTriangle,
   PackageOpen,
   ClipboardList,
@@ -20,7 +21,7 @@ import { api } from '../servicios/clienteApi';
 import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import TarjetaMetrica from '../componentes/TarjetaMetrica';
 import InsigniaEstado from '../componentes/InsigniaEstado';
-import { fechaInputHoy, formatearFecha, formatearFechaHora } from '../utilidades/formato';
+import { fechaInputHoy, formatearFecha, formatearFechaHora, formatearMoneda } from '../utilidades/formato';
 import './PanelPrincipal.css';
 
 // Interpolación cúbica monótona para curvas suaves que nunca bajan de la línea base 0
@@ -174,6 +175,9 @@ export default function PanelPrincipal() {
   const fechaCorta = formatearFecha(`${fechaFiltro}T00:00:00`);
 
   const hab = panel.resumenHabitaciones;
+  const dinero = panel.dineroEntrante || {};
+  const pagosHab = Number(dinero.cantidadPagosHabitacion || 0);
+  const pagosBod = Number(dinero.cantidadPagosBodega || 0);
   const llegadasDia = panel.flujoHoy?.llegadas || [];
   const salidasDia = panel.flujoHoy?.salidas || [];
   const vencidasDia = panel.flujoHoy?.vencidas || [];
@@ -327,7 +331,7 @@ export default function PanelPrincipal() {
       {contenedorCentro && createPortal(textoFechaCentro, contenedorCentro)}
       {contenedorEncabezado && createPortal(filtroFechaEncabezado, contenedorEncabezado)}
 
-      <div className="grilla-metricas">
+      <div className="grilla-metricas panel-grilla-metricas">
         <TarjetaMetrica
           etiqueta="Disponibles"
           valor={hab.disponibles}
@@ -339,32 +343,34 @@ export default function PanelPrincipal() {
         <TarjetaMetrica
           etiqueta="Ocupadas"
           valor={hab.ocupadas}
-          detalle={`${hab.reservadas} reservadas · ${hab.bloqueadas} bloqueadas`}
+          detalle={hab.bloqueadas > 0 ? `${hab.bloqueadas} bloqueada(s)` : `${hab.sucias} por limpiar`}
           icono={LogIn}
           colorFondo="#dbeafe"
           colorIcono="#1d4ed8"
         />
         <TarjetaMetrica
-          etiqueta="Por Limpiar"
-          valor={hab.sucias}
-          detalle={`${hab.enLimpieza} en limpieza · ${hab.limpias} limpias`}
-          icono={Sparkles}
-          colorFondo="#ffedd5"
-          colorIcono="#c2410c"
-        />
-        <TarjetaMetrica
-          etiqueta={esHoy ? 'Llegadas Hoy' : 'Ingresos del Día'}
-          valor={esHoy ? panel.llegadasEsperadas.length : llegadasDia.length}
-          detalle={esHoy
-            ? (vencidasAlerta.length > 0
-              ? `${panel.salidasPendientes.length} salidas · ${vencidasAlerta.length} vencida(s)`
-              : `${panel.salidasPendientes.length} salidas pendientes`)
-            : (vencidasDia.length > 0
-              ? `${salidasDia.length} salidas · ${vencidasDia.length} vencida(s)`
-              : `${salidasDia.length} salidas del día`)}
-          icono={LogOut}
+          etiqueta="Reservadas"
+          valor={hab.reservadas}
+          detalle={esHoy ? `${panel.llegadasEsperadas.length} llegada(s) hoy` : `${llegadasDia.length} ingreso(s) del día`}
+          icono={Calendar}
           colorFondo="#fef3c7"
           colorIcono="#b45309"
+        />
+        <TarjetaMetrica
+          etiqueta="Dinero Entrante Habitación"
+          valor={formatearMoneda(dinero.habitacion)}
+          detalle={pagosHab === 0 ? `Sin cobros el ${fechaCorta}` : `${pagosHab} cobro(s) · ${fechaCorta}`}
+          icono={Wallet}
+          colorFondo="#e0f2fe"
+          colorIcono="#0369a1"
+        />
+        <TarjetaMetrica
+          etiqueta="Dinero Entrante Bodega"
+          valor={formatearMoneda(dinero.bodega)}
+          detalle={pagosBod === 0 ? `Sin ventas el ${fechaCorta}` : `${pagosBod} venta(s) · ${fechaCorta}`}
+          icono={ShoppingBag}
+          colorFondo="#f1f5f9"
+          colorIcono="#334155"
         />
       </div>
 

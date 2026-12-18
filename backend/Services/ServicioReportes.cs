@@ -246,6 +246,26 @@ public class ServicioReportes
             disponiblesCnt = Math.Max(0, habitaciones.Count - ocupadasCnt - reservadasCnt - bloqueadasCnt);
         }
 
+        var pagosDia = await _contexto.Pagos
+            .Include(p => p.Folio)
+            .Where(p => !p.Anulado && p.FechaPago >= hoy && p.FechaPago < manana)
+            .ToListAsync();
+
+        var pagosHabitacion = pagosDia
+            .Where(p => p.Folio == null || p.Folio.TipoFolio != "VENTA_DIRECTA")
+            .ToList();
+
+        var pagosBodega = pagosDia
+            .Where(p => p.Folio != null && p.Folio.TipoFolio == "VENTA_DIRECTA")
+            .ToList();
+
+        var dineroEntranteHabitacion = Math.Round(
+            pagosHabitacion.Sum(p => Math.Round(p.MontoOriginal * p.TipoCambio, 2)),
+            2);
+        var dineroEntranteBodega = Math.Round(
+            pagosBodega.Sum(p => Math.Round(p.MontoOriginal * p.TipoCambio, 2)),
+            2);
+
         return new
         {
             FechaConsulta = hoy.ToString("yyyy-MM-dd"),
@@ -261,6 +281,13 @@ public class ServicioReportes
                 Sucias = habitaciones.Count(h => h.EstadoLimpieza == "SUCIA"),
                 EnLimpieza = habitaciones.Count(h => h.EstadoLimpieza == "EN_LIMPIEZA"),
                 Mantenimiento = habitaciones.Count(h => h.EstadoLimpieza == "MANTENIMIENTO")
+            },
+            DineroEntrante = new
+            {
+                Habitacion = dineroEntranteHabitacion,
+                Bodega = dineroEntranteBodega,
+                CantidadPagosHabitacion = pagosHabitacion.Count,
+                CantidadPagosBodega = pagosBodega.Count
             },
             LlegadasEsperadas = llegadasEsperadas,
             SalidasPendientes = salidasPendientes,

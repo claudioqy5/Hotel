@@ -78,7 +78,13 @@ public record SolicitudEmitirComprobante(
     [Required, MaxLength(20)] string DocumentoCliente,
     [Required, MaxLength(150)] string NombreCliente,
     decimal? MontoTotal,
-    List<int>? FolioCargoIds = null
+    List<int>? FolioCargoIds = null,
+    bool RegistrarPago = false,
+    string? MetodoPago = null,
+    string? Moneda = null,
+    decimal? TipoCambio = null,
+    decimal? MontoPagoOriginal = null,
+    string? NumeroReferencia = null
 );
 
 public record SolicitudAbrirCaja(

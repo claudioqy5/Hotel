@@ -73,13 +73,34 @@ public class ReservasControlador : ControllerBase
             })
             .ToListAsync();
 
+        var estadiasActivas = await _contexto.ReservaHabitaciones
+            .Include(rh => rh.Reserva).ThenInclude(r => r!.HuespedTitular)
+            .Where(rh => rh.Estado == "ACTIVA"
+                && rh.Reserva != null
+                && rh.Reserva.Estado == "EN_CASA")
+            .Select(rh => new
+            {
+                rh.ReservaHabitacionId,
+                rh.ReservaId,
+                rh.HabitacionId,
+                rh.Reserva!.CodigoReserva,
+                rh.Reserva.Estado,
+                Huesped = rh.Reserva.HuespedTitular != null
+                    ? $"{rh.Reserva.HuespedTitular.Nombres} {rh.Reserva.HuespedTitular.Apellidos}"
+                    : "",
+                rh.FechaInicio,
+                rh.FechaFin
+            })
+            .ToListAsync();
+
         return Ok(new
         {
             FechaInicio = inicio,
             FechaFin = fin,
             Dias = cantDias,
             Habitaciones = habitaciones,
-            Asignaciones = asignaciones
+            Asignaciones = asignaciones,
+            EstadiasActivas = estadiasActivas
         });
     }
 

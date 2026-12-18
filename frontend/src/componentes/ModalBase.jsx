@@ -2,13 +2,13 @@ import React from 'react';
 import { X } from 'lucide-react';
 import './ModalBase.css';
 
-export default function ModalBase({ abierto, titulo, alCerrar, children, pie, grande = false }) {
+export default function ModalBase({ abierto, titulo, alCerrar, children, pie, grande = false, claseVentana = '' }) {
   if (!abierto) return null;
 
   return (
     <div className="fondo-modal" onClick={alCerrar}>
       <div
-        className={`ventana-modal ${grande ? 'grande' : ''}`}
+        className={`ventana-modal ${grande ? 'grande' : ''} ${claseVentana}`.trim()}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-encabezado">

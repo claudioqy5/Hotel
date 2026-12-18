@@ -269,6 +269,32 @@
   text-decoration: none;
 }
 
+.panel-grilla-metricas {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.panel-grilla-metricas .tarjeta-metrica {
+  padding: 14px 15px;
+  gap: 10px;
+}
+
+.panel-grilla-metricas .metrica-valor {
+  font-size: clamp(18px, 1.55vw, 22px);
+  white-space: nowrap;
+}
+
+@media (max-width: 1220px) {
+  .panel-grilla-metricas {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .panel-grilla-metricas {
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  }
+}
+
 .panel-detalle-chip.vencida:hover {
   border-color: #f87171;
 }

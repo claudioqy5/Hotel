@@ -304,6 +304,37 @@ public class ServicioFolios
         if (total <= 0)
             throw new ExcepcionNegocio("El monto total del comprobante debe ser mayor a cero.");
 
+        string? metodoCobro = null;
+        string? monedaCobro = null;
+        decimal tcCobro = 1m;
+        decimal montoOriginalCobro = 0m;
+
+        if (solicitud.RegistrarPago && solicitud.TipoComprobante != "NOTA_CREDITO")
+        {
+            await RecalcularTotalesAsync(folioId);
+            var saldoPendiente = Math.Round(folio.TotalCargos - folio.TotalPagos, 2);
+            if (saldoPendiente <= 0.01m)
+                throw new ExcepcionNegocio("Esta cuenta ya no tiene saldo pendiente por cobrar.");
+
+            metodoCobro = string.IsNullOrWhiteSpace(solicitud.MetodoPago) ? "EFECTIVO" : solicitud.MetodoPago;
+            var metodosValidos = new[] { "EFECTIVO", "TARJETA_POS", "YAPE_PLIN", "TRANSFERENCIA" };
+            if (!metodosValidos.Contains(metodoCobro))
+                throw new ExcepcionNegocio("Método de pago inválido.");
+
+            monedaCobro = string.IsNullOrWhiteSpace(solicitud.Moneda) ? "PEN" : solicitud.Moneda.ToUpperInvariant();
+            tcCobro = solicitud.TipoCambio is > 0 ? solicitud.TipoCambio.Value : 1m;
+
+            var montoBaseDef = Math.Round(Math.Min(total, saldoPendiente), 2);
+            montoOriginalCobro = solicitud.MontoPagoOriginal is > 0
+                ? solicitud.MontoPagoOriginal.Value
+                : Math.Round(montoBaseDef / tcCobro, 2);
+
+            if (montoOriginalCobro <= 0)
+                throw new ExcepcionNegocio("El monto a cobrar debe ser mayor a cero.");
+
+            await _caja.ExigirTurnoActivoAsync(usuarioId);
+        }
+
         var tasa = decimal.TryParse(_configuracion["ConfiguracionHotel:TasaImpuesto"], out var t) ? t : 0.18m;
         var subtotal = solicitud.TipoComprobante == "TICKET"
             ? total
@@ -349,6 +380,18 @@ public class ServicioFolios
         }
         if (pagosSinComprobante.Count > 0)
             await _contexto.SaveChangesAsync();
+
+        if (solicitud.RegistrarPago && solicitud.TipoComprobante != "NOTA_CREDITO" && metodoCobro != null && monedaCobro != null)
+        {
+            await RegistrarPagoAsync(folioId, usuarioId, new SolicitudRegistrarPago(
+                metodoCobro,
+                monedaCobro,
+                tcCobro,
+                montoOriginalCobro,
+                solicitud.NumeroReferencia,
+                comprobante.ComprobanteId
+            ));
+        }
 
         return comprobante;
     }
