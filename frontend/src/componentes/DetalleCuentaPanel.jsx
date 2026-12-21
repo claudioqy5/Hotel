@@ -12,7 +12,8 @@ export default function DetalleCuentaPanel({
   folioId,
   alActualizar,
   alCerrarPanel,
-  enModal = false
+  enModal = false,
+  permitirCerrar = true
 }) {
   const { exito, error } = usarNotificaciones();
 
@@ -431,7 +432,7 @@ export default function DetalleCuentaPanel({
                 >
                   <FileText size={15} /> Emitir Comprobante
                 </button>
-                {detalle.saldoPendiente <= 0.01 && (
+                {detalle.saldoPendiente <= 0.01 && permitirCerrar && detalle.estadoReserva !== 'EN_CASA' && (
                   <button type="button" className="boton boton-exito" onClick={cerrarFolio}>
                     <Lock size={15} /> Cerrar Cuenta
                   </button>

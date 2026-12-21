@@ -401,6 +401,7 @@ public class FoliosControlador : ControllerBase
             folio.FolioId,
             folio.ReservaId,
             CodigoReserva = folio.Reserva?.CodigoReserva,
+            EstadoReserva = folio.Reserva?.Estado,
             HabitacionNumero = folio.ReservaHabitacion?.Habitacion?.Numero,
             Huesped = folio.Huesped == null ? null : new
             {

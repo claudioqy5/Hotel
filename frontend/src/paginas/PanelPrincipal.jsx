@@ -349,10 +349,10 @@ export default function PanelPrincipal() {
           colorIcono="#1d4ed8"
         />
         <TarjetaMetrica
-          etiqueta="Reservadas"
-          valor={hab.reservadas}
-          detalle={esHoy ? `${panel.llegadasEsperadas.length} llegada(s) hoy` : `${llegadasDia.length} ingreso(s) del día`}
-          icono={Calendar}
+          etiqueta="% de Ocupación"
+          valor={`${hab.total > 0 ? Math.min(100, Math.round((hab.ocupadas / hab.total) * 1000) / 10) : 0}%`}
+          detalle={`${hab.ocupadas} de ${hab.total} hab. · ${hab.reservadas} reservadas`}
+          icono={BarChart2}
           colorFondo="#fef3c7"
           colorIcono="#b45309"
         />

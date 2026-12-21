@@ -408,7 +408,148 @@ public class ServicioReservas
         return reserva;
     }
 
-    public async Task<Reserva> HacerCheckOutAsync(int reservaId, int usuarioId)
+    public sealed record DetalleBloqueExcedente(string Etiqueta, int Cantidad, decimal PrecioUnitario, decimal Subtotal);
+    public sealed record ItemExcedenteHabitacion(
+        int ReservaHabitacionId,
+        int HabitacionId,
+        string HabitacionNumero,
+        int? FolioId,
+        DateTime Desde,
+        DateTime Hasta,
+        int HorasExcedidas,
+        decimal Subtotal,
+        List<DetalleBloqueExcedente> Desglose);
+    public sealed record ResultadoExcedente(
+        bool TieneExcedente,
+        DateTime Hasta,
+        decimal TotalExcedente,
+        List<ItemExcedenteHabitacion> Items);
+
+    public async Task<ResultadoExcedente> CalcularExcedenteAsync(int reservaId, DateTime? hasta = null, int toleranciaMinutos = 15)
+    {
+        var fechaCorte = hasta ?? DateTime.Now;
+        var toleranciaSegura = Math.Clamp(toleranciaMinutos, 0, 180);
+        var reserva = await _contexto.Reservas
+            .Include(r => r.HabitacionesAsignadas).ThenInclude(rh => rh.Habitacion)
+            .FirstOrDefaultAsync(r => r.ReservaId == reservaId)
+            ?? throw new ExcepcionNegocio("Reserva no encontrada.", 404);
+
+        if (reserva.Estado != "EN_CASA")
+            return new ResultadoExcedente(false, fechaCorte, 0m, new List<ItemExcedenteHabitacion>());
+
+        var vencidas = reserva.HabitacionesAsignadas
+            .Where(rh => rh.Estado == "ACTIVA" && fechaCorte > rh.FechaFin.AddMinutes(toleranciaSegura))
+            .ToList();
+
+        if (vencidas.Count == 0)
+            return new ResultadoExcedente(false, fechaCorte, 0m, new List<ItemExcedenteHabitacion>());
+
+        var foliosAbiertos = await _contexto.Folios
+            .Where(f => f.ReservaId == reservaId && f.Estado == "ABIERTO")
+            .ToListAsync();
+
+        var tiposIds = vencidas
+            .Where(rh => rh.Habitacion != null)
+            .Select(rh => rh.Habitacion!.TipoHabitacionId)
+            .Distinct()
+            .ToList();
+
+        var tarifasPorTipo = await _contexto.Tarifas
+            .Where(t => tiposIds.Contains(t.TipoHabitacionId) && t.Activo)
+            .ToListAsync();
+
+        var items = new List<ItemExcedenteHabitacion>();
+        foreach (var rh in vencidas)
+        {
+            var folioHab = foliosAbiertos.FirstOrDefault(f => f.ReservaHabitacionId == rh.ReservaHabitacionId)
+                ?? foliosAbiertos.FirstOrDefault(f => f.TipoFolio == "MAESTRO")
+                ?? foliosAbiertos.FirstOrDefault();
+
+            var tarifasHab = rh.Habitacion == null
+                ? new List<Tarifa>()
+                : tarifasPorTipo.Where(t => t.TipoHabitacionId == rh.Habitacion.TipoHabitacionId).ToList();
+
+            var (totalHoras, totalPrecio, desglose) = CalcularDesgloseTarifas(rh.FechaFin, fechaCorte, tarifasHab);
+            if (totalHoras <= 0 || desglose.Count == 0 || totalPrecio <= 0)
+                continue;
+
+            var detalleBloques = desglose
+                .Select(b => new DetalleBloqueExcedente(
+                    b.Tarifa.Modalidad == "HORAS" ? $"{b.Horas}h" : "Noche (24h)",
+                    b.Cantidad,
+                    b.Tarifa.Precio,
+                    b.Subtotal))
+                .ToList();
+
+            items.Add(new ItemExcedenteHabitacion(
+                rh.ReservaHabitacionId,
+                rh.HabitacionId,
+                rh.Habitacion?.Numero ?? rh.HabitacionId.ToString(),
+                folioHab?.FolioId,
+                rh.FechaFin,
+                fechaCorte,
+                totalHoras,
+                totalPrecio,
+                detalleBloques));
+        }
+
+        var totalExcedente = Math.Round(items.Sum(i => i.Subtotal), 2);
+        return new ResultadoExcedente(items.Count > 0, fechaCorte, totalExcedente, items);
+    }
+
+    public async Task<(int CargosAgregados, decimal TotalAplicado, ResultadoExcedente Detalle)> AplicarExcedenteAsync(
+        int reservaId,
+        int usuarioId,
+        DateTime? hasta = null,
+        int toleranciaMinutos = 15)
+    {
+        var calculo = await CalcularExcedenteAsync(reservaId, hasta, toleranciaMinutos);
+        if (!calculo.TieneExcedente)
+            return (0, 0m, calculo);
+
+        var reserva = await _contexto.Reservas
+            .Include(r => r.HabitacionesAsignadas)
+            .FirstOrDefaultAsync(r => r.ReservaId == reservaId)
+            ?? throw new ExcepcionNegocio("Reserva no encontrada.", 404);
+
+        var cargosAgregados = 0;
+        var totalAplicado = 0m;
+
+        foreach (var item in calculo.Items)
+        {
+            if (!item.FolioId.HasValue)
+                throw new ExcepcionNegocio($"No existe una cuenta abierta para cargar el tiempo extra de la Hab. {item.HabitacionNumero}.");
+
+            var rh = reserva.HabitacionesAsignadas.FirstOrDefault(x => x.ReservaHabitacionId == item.ReservaHabitacionId);
+            if (rh == null)
+                continue;
+
+            foreach (var bloque in item.Desglose)
+            {
+                var descripcion = $"Tiempo extra Hab. {item.HabitacionNumero} · {bloque.Etiqueta} ({item.Desde:dd/MM HH:mm} → {item.Hasta:dd/MM HH:mm})";
+                await _servicioFolios.AgregarCargoAsync(item.FolioId.Value, usuarioId, new SolicitudAgregarCargo(
+                    null,
+                    "EARLY_LATE",
+                    descripcion,
+                    bloque.Cantidad,
+                    bloque.PrecioUnitario,
+                    0
+                ));
+                cargosAgregados++;
+                totalAplicado += bloque.Subtotal;
+            }
+
+            rh.FechaFin = item.Hasta;
+        }
+
+        if (calculo.Items.Count > 0 && calculo.Hasta > reserva.FechaSalidaProgramada)
+            reserva.FechaSalidaProgramada = calculo.Hasta;
+
+        await _contexto.SaveChangesAsync();
+        return (cargosAgregados, Math.Round(totalAplicado, 2), calculo);
+    }
+
+    public async Task<Reserva> HacerCheckOutAsync(int reservaId, int usuarioId, int toleranciaMinutos = 15)
     {
         var reserva = await _contexto.Reservas
             .Include(r => r.HabitacionesAsignadas).ThenInclude(rh => rh.Habitacion)
@@ -419,6 +560,8 @@ public class ServicioReservas
         if (reserva.Estado != "EN_CASA")
             throw new ExcepcionNegocio("Solo se puede hacer check-out a una reserva EN_CASA.");
 
+        var (cargosExtra, totalExtra, _) = await AplicarExcedenteAsync(reservaId, usuarioId, null, toleranciaMinutos);
+
         var foliosAbiertos = await _contexto.Folios
             .Where(f => f.ReservaId == reservaId && f.Estado == "ABIERTO")
             .ToListAsync();
@@ -427,7 +570,12 @@ public class ServicioReservas
         {
             await _servicioFolios.RecalcularTotalesAsync(f.FolioId);
             if (f.TotalCargos - f.TotalPagos > 0.01m)
-                throw new ExcepcionNegocio($"El Folio #{f.FolioId} tiene un saldo pendiente de {(f.TotalCargos - f.TotalPagos):N2}. Cobre antes de realizar el check-out.");
+            {
+                var prefijoExtra = cargosExtra > 0
+                    ? $"Se calculó y cargó tiempo extra automático por S/ {totalExtra:N2}. "
+                    : "";
+                throw new ExcepcionNegocio($"{prefijoExtra}La Cuenta #{f.FolioId} tiene un saldo pendiente de S/ {(f.TotalCargos - f.TotalPagos):N2}. Cobre antes de registrar la salida.");
+            }
         }
 
         foreach (var f in foliosAbiertos)

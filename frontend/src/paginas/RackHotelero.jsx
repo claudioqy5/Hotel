@@ -27,14 +27,35 @@ import {
 import { calcularDesgloseTarifas } from '../utilidades/tarifas';
 import './RackHotelero.css';
 
-function formatearCuentaRegresiva(fechaFin, ahoraMs) {
+function formatearCuentaRegresiva(fechaFin, ahoraMs, toleranciaMinutos = 15) {
   if (!fechaFin) return null;
   const finMs = new Date(fechaFin).getTime();
   if (Number.isNaN(finMs)) return null;
 
   const diffMs = finMs - ahoraMs;
-  const vencido = diffMs <= 0;
-  const porVencer = !vencido && diffMs <= 30 * 60 * 1000;
+  const toleranciaMs = Math.max(0, Number(toleranciaMinutos || 0)) * 60 * 1000;
+  const enTolerancia = diffMs <= 0 && toleranciaMs > 0 && Math.abs(diffMs) <= toleranciaMs;
+  const vencido = diffMs <= 0 && !enTolerancia;
+  const porVencer = !vencido && !enTolerancia && diffMs <= 30 * 60 * 1000;
+
+  if (enTolerancia) {
+    const restSeg = Math.max(0, Math.floor((toleranciaMs + diffMs) / 1000));
+    const hTol = Math.floor(restSeg / 3600);
+    const mTol = Math.floor((restSeg % 3600) / 60);
+    const sTol = restSeg % 60;
+    const relojTol = hTol > 0
+      ? `${String(hTol).padStart(2, '0')}:${String(mTol).padStart(2, '0')}:${String(sTol).padStart(2, '0')}`
+      : `${String(mTol).padStart(2, '0')}:${String(sTol).padStart(2, '0')}`;
+    return {
+      vencido: false,
+      enTolerancia: true,
+      porVencer: false,
+      reloj: relojTol,
+      textoCorto: `Tol. ${relojTol}`,
+      textoLargo: `Tolerancia: ${relojTol}`
+    };
+  }
+
   const totalSeg = Math.floor(Math.abs(diffMs) / 1000);
   const horas = Math.floor(totalSeg / 3600);
   const minutos = Math.floor((totalSeg % 3600) / 60);
@@ -43,6 +64,7 @@ function formatearCuentaRegresiva(fechaFin, ahoraMs) {
 
   return {
     vencido,
+    enTolerancia: false,
     porVencer,
     reloj,
     textoCorto: vencido ? `Venc. ${reloj}` : reloj,
@@ -82,11 +104,20 @@ export default function RackHotelero() {
 
   // Modal detalle reserva
   const [detalleReserva, setDetalleReserva] = useState(null);
+  const [excedenteReserva, setExcedenteReserva] = useState(null);
+  const [aplicandoExcedente, setAplicandoExcedente] = useState(false);
   const [cuentaModalId, setCuentaModalId] = useState(null);
+  const [versionCuenta, setVersionCuenta] = useState(0);
   const [modalRoomMove, setModalRoomMove] = useState(null);
   const [modalAcompanante, setModalAcompanante] = useState(null);
   const [modalLlaves, setModalLlaves] = useState(null);
   const [ahoraMs, setAhoraMs] = useState(() => Date.now());
+  const [toleranciaMinutos, setToleranciaMinutos] = useState(() => {
+    const guardado = localStorage.getItem('hotel_tolerancia_minutos');
+    if (guardado === null || guardado === '') return 15;
+    const num = Number(guardado);
+    return Number.isFinite(num) && num >= 0 && num <= 180 ? Math.floor(num) : 15;
+  });
 
   useEffect(() => {
     const id = setInterval(() => setAhoraMs(Date.now()), 1000);
@@ -265,8 +296,45 @@ export default function RackHotelero() {
       if (reiniciarCuenta) {
         setCuentaModalId(null);
       }
+      if (det?.estado === 'EN_CASA') {
+        try {
+          const exc = await api.obtener(`/reservas/${reservaId}/excedente?toleranciaMinutos=${toleranciaMinutos}`);
+          setExcedenteReserva(exc);
+        } catch {
+          setExcedenteReserva(null);
+        }
+      } else {
+        setExcedenteReserva(null);
+      }
     } catch (err) {
       error(err.message);
+    }
+  };
+
+  useEffect(() => {
+    if (!detalleReserva || detalleReserva.estado !== 'EN_CASA') return;
+    api.obtener(`/reservas/${detalleReserva.reservaId}/excedente?toleranciaMinutos=${toleranciaMinutos}`)
+      .then((exc) => setExcedenteReserva(exc))
+      .catch(() => {});
+  }, [toleranciaMinutos]);
+
+  const aplicarExcedente = async () => {
+    if (!detalleReserva) return;
+    setAplicandoExcedente(true);
+    try {
+      const res = await api.enviar(`/reservas/${detalleReserva.reservaId}/aplicar-excedente?toleranciaMinutos=${toleranciaMinutos}`, {});
+      if (res.cargosAgregados > 0) {
+        exito(`Tiempo extra cargado automáticamente: ${formatearMoneda(res.totalAplicado)}.`);
+      } else {
+        exito('No hay tiempo extra pendiente por cargar.');
+      }
+      setVersionCuenta((v) => v + 1);
+      await abrirDetalle(detalleReserva.reservaId, false);
+      cargarRack();
+    } catch (err) {
+      error(err.message);
+    } finally {
+      setAplicandoExcedente(false);
     }
   };
 
@@ -349,12 +417,16 @@ export default function RackHotelero() {
 
   const ejecutarCheckOut = async () => {
     try {
-      await api.enviar(`/reservas/${detalleReserva.reservaId}/check-out`, {});
+      await api.enviar(`/reservas/${detalleReserva.reservaId}/check-out?toleranciaMinutos=${toleranciaMinutos}`, {});
       exito('Salida registrada. Habitación marcada como SUCIA.');
-      await abrirDetalle(detalleReserva.reservaId);
+      setVersionCuenta((v) => v + 1);
+      await abrirDetalle(detalleReserva.reservaId, false);
       cargarRack();
     } catch (err) {
       error(err.message);
+      setVersionCuenta((v) => v + 1);
+      await abrirDetalle(detalleReserva.reservaId, false);
+      cargarRack();
     }
   };
 
@@ -493,7 +565,7 @@ export default function RackHotelero() {
   }, [rack, listaDias, hoyIso]);
 
   const cuentaDetalleModal = detalleReserva?.estado === 'EN_CASA'
-    ? formatearCuentaRegresiva(detalleReserva.fechaSalidaProgramada, ahoraMs)
+    ? formatearCuentaRegresiva(detalleReserva.fechaSalidaProgramada, ahoraMs, toleranciaMinutos)
     : null;
 
   return (
@@ -542,6 +614,25 @@ export default function RackHotelero() {
                   <option value={21}>21 días</option>
                   <option value={30}>30 días</option>
                 </select>
+                <label
+                  className="rack-tolerancia-control"
+                  title="Minutos de tolerancia después de la hora de salida para desocupar la habitación sin marcarla como vencida ni cobrar tiempo extra"
+                >
+                  <span>Tolerancia:</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="180"
+                    className="campo-entrada rack-tolerancia-input"
+                    value={toleranciaMinutos}
+                    onChange={(e) => {
+                      const val = e.target.value === '' ? 0 : Math.min(180, Math.max(0, Math.floor(Number(e.target.value))));
+                      setToleranciaMinutos(val);
+                      localStorage.setItem('hotel_tolerancia_minutos', String(val));
+                    }}
+                  />
+                  <span>min</span>
+                </label>
               </div>
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11.5 }}>
@@ -572,7 +663,7 @@ export default function RackHotelero() {
               <tbody>
                 {rack.habitaciones.map((hab) => {
                   const estadiaHab = estadiaActivaPorHab.get(hab.habitacionId);
-                  const cuentaHab = estadiaHab ? formatearCuentaRegresiva(estadiaHab.fechaFin, ahoraMs) : null;
+                  const cuentaHab = estadiaHab ? formatearCuentaRegresiva(estadiaHab.fechaFin, ahoraMs, toleranciaMinutos) : null;
 
                   return (
                   <tr key={hab.habitacionId}>
@@ -587,7 +678,7 @@ export default function RackHotelero() {
                       {estadiaHab && cuentaHab && (
                         <button
                           type="button"
-                          className={`rack-hab-crono ${cuentaHab.vencido ? 'vencido' : cuentaHab.porVencer ? 'por-vencer' : ''}`}
+                          className={`rack-hab-crono ${cuentaHab.vencido ? 'vencido' : cuentaHab.enTolerancia ? 'en-tolerancia' : cuentaHab.porVencer ? 'por-vencer' : ''}`}
                           onClick={() => abrirDetalle(estadiaHab.reservaId)}
                           title={`${estadiaHab.huesped} · Salida: ${formatearFechaHora(estadiaHab.fechaFin)}`}
                         >
@@ -614,7 +705,7 @@ export default function RackHotelero() {
                         reservaEnCelda?.estado === 'EN_CASA' &&
                         celdaCronoPorClave.get(`${hab.habitacionId}-${reservaEnCelda.reservaId}`) === iso;
                       const cuentaBloque = mostrarCronoBloque
-                        ? formatearCuentaRegresiva(reservaEnCelda.fechaFin, ahoraMs)
+                        ? formatearCuentaRegresiva(reservaEnCelda.fechaFin, ahoraMs, toleranciaMinutos)
                         : null;
 
                       return (
@@ -636,7 +727,7 @@ export default function RackHotelero() {
                         >
                           {reservaEnCelda && (
                             <div
-                              className={`rack-bloque ${reservaEnCelda.estado} ${cuentaBloque ? 'con-crono' : ''} ${cuentaBloque?.vencido ? 'vencido' : cuentaBloque?.porVencer ? 'por-vencer' : ''}`}
+                              className={`rack-bloque ${reservaEnCelda.estado} ${cuentaBloque ? 'con-crono' : ''} ${cuentaBloque?.vencido ? 'vencido' : cuentaBloque?.enTolerancia ? 'en-tolerancia' : cuentaBloque?.porVencer ? 'por-vencer' : ''}`}
                             >
                               <span className="rack-bloque-nombre">
                                 {reservaEnCelda.huesped.split(' ')[0]}
@@ -824,7 +915,7 @@ export default function RackHotelero() {
                 {reservas.map((r) => {
                   const estadoR = r.Estado || r.estado;
                   const cuentaFila = estadoR === 'EN_CASA'
-                    ? formatearCuentaRegresiva(r.fechaSalidaProgramada, ahoraMs)
+                    ? formatearCuentaRegresiva(r.fechaSalidaProgramada, ahoraMs, toleranciaMinutos)
                     : null;
                   return (
                   <tr key={r.reservaId}>
@@ -839,7 +930,7 @@ export default function RackHotelero() {
                     <td>
                       <div>{formatearFechaHora(r.fechaSalidaProgramada)}</div>
                       {cuentaFila && (
-                        <div className={`rack-crono-pill ${cuentaFila.vencido ? 'vencido' : cuentaFila.porVencer ? 'por-vencer' : ''}`}>
+                        <div className={`rack-crono-pill ${cuentaFila.vencido ? 'vencido' : cuentaFila.enTolerancia ? 'en-tolerancia' : cuentaFila.porVencer ? 'por-vencer' : ''}`}>
                           <Clock size={10} /> <span className="numeros-tabulares">{cuentaFila.textoLargo}</span>
                         </div>
                       )}
@@ -1301,7 +1392,7 @@ export default function RackHotelero() {
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 {cuentaDetalleModal && (
-                  <span className={`rack-crono-pill grande ${cuentaDetalleModal.vencido ? 'vencido' : cuentaDetalleModal.porVencer ? 'por-vencer' : ''}`}>
+                  <span className={`rack-crono-pill grande ${cuentaDetalleModal.vencido ? 'vencido' : cuentaDetalleModal.enTolerancia ? 'en-tolerancia' : cuentaDetalleModal.porVencer ? 'por-vencer' : ''}`}>
                     <Clock size={12} /> <span className="numeros-tabulares">{cuentaDetalleModal.textoLargo}</span>
                   </span>
                 )}
@@ -1355,6 +1446,39 @@ export default function RackHotelero() {
                 <div style={{ fontSize: 13, fontWeight: 700 }} className="numeros-tabulares">{formatearFechaHora(detalleReserva.fechaCheckOutReal)}</div>
               </div>
             </div>
+
+            {detalleReserva.estado === 'EN_CASA' && excedenteReserva?.tieneExcedente && (
+              <div className="reserva-excedente-alerta">
+                <div className="reserva-excedente-info">
+                  <div className="reserva-excedente-titulo">
+                    <Clock size={14} />
+                    <span>Tiempo extra calculado automáticamente</span>
+                  </div>
+                  <div className="reserva-excedente-detalle">
+                    {excedenteReserva.items.map((item) => (
+                      <div key={item.reservaHabitacionId}>
+                        <strong>Hab. {item.habitacionNumero}</strong> ({item.horasExcedidas}h extra):{' '}
+                        {item.desglose.map((b) => `${b.cantidad}×${b.etiqueta}`).join(' + ')}{' '}
+                        = <strong className="numeros-tabulares">{formatearMoneda(item.subtotal)}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="reserva-excedente-accion">
+                  <div className="reserva-excedente-total numeros-tabulares">
+                    {formatearMoneda(excedenteReserva.totalExcedente)}
+                  </div>
+                  <button
+                    type="button"
+                    className="boton boton-peligro boton-pequeno"
+                    disabled={aplicandoExcedente}
+                    onClick={aplicarExcedente}
+                  >
+                    {aplicandoExcedente ? 'Cargando...' : 'Cargar a cuenta'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {detalleReserva.folios.length > 0 && (
               <div>
@@ -1535,8 +1659,10 @@ export default function RackHotelero() {
             {cuentaModalId && (
               <div className="reserva-modal-cuenta-derecha">
                 <DetalleCuentaPanel
+                  key={`${cuentaModalId}-${versionCuenta}`}
                   folioId={cuentaModalId}
                   enModal
+                  permitirCerrar={detalleReserva.estado !== 'EN_CASA'}
                   alCerrarPanel={() => setCuentaModalId(null)}
                   alActualizar={async () => {
                     await abrirDetalle(detalleReserva.reservaId, false);
