@@ -2466,19 +2466,19 @@
     ]
   },
   "packageFolders": {
-    "C:\\Users\\FMHURP\\.nuget\\packages\\": {}
+    "C:\\Users\\PC-37\\.nuget\\packages\\": {}
   },
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "C:\\Users\\FMHURP\\Desktop\\PROYECTOS CFQY\\TELO\\backend\\HotelPms.Api.csproj",
+      "projectUniqueName": "C:\\Users\\PC-37\\Desktop\\POR MIENTRAS\\TELO\\Hotel\\backend\\HotelPms.Api.csproj",
       "projectName": "HotelPms.Api",
-      "projectPath": "C:\\Users\\FMHURP\\Desktop\\PROYECTOS CFQY\\TELO\\backend\\HotelPms.Api.csproj",
-      "packagesPath": "C:\\Users\\FMHURP\\.nuget\\packages\\",
-      "outputPath": "C:\\Users\\FMHURP\\Desktop\\PROYECTOS CFQY\\TELO\\backend\\obj\\",
+      "projectPath": "C:\\Users\\PC-37\\Desktop\\POR MIENTRAS\\TELO\\Hotel\\backend\\HotelPms.Api.csproj",
+      "packagesPath": "C:\\Users\\PC-37\\.nuget\\packages\\",
+      "outputPath": "C:\\Users\\PC-37\\Desktop\\POR MIENTRAS\\TELO\\Hotel\\backend\\obj\\",
       "projectStyle": "PackageReference",
       "configFilePaths": [
-        "C:\\Users\\FMHURP\\AppData\\Roaming\\NuGet\\NuGet.Config"
+        "C:\\Users\\PC-37\\AppData\\Roaming\\NuGet\\NuGet.Config"
       ],
       "originalTargetFrameworks": [
         "net9.0"
@@ -2500,9 +2500,9 @@
       "restoreAuditProperties": {
         "enableAudit": "true",
         "auditLevel": "low",
-        "auditMode": "direct"
+        "auditMode": "all"
       },
-      "SdkAnalysisLevel": "9.0.300"
+      "SdkAnalysisLevel": "9.0.100"
     },
     "frameworks": {
       "net9.0": {
@@ -2536,7 +2536,7 @@
             "privateAssets": "all"
           }
         },
-        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.321/PortableRuntimeIdentifierGraph.json"
+        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.100-rc.1.24452.12/PortableRuntimeIdentifierGraph.json"
       }
     }
   }

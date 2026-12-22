@@ -3,6 +3,7 @@ import { Plus, Search, Edit2 } from 'lucide-react';
 import { api } from '../servicios/clienteApi';
 import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import ModalBase from '../componentes/ModalBase';
+import SelectorNacionalidad from '../componentes/SelectorNacionalidad';
 import { formatearFecha } from '../utilidades/formato';
 import './Huespedes.css';
 
@@ -11,7 +12,7 @@ const VACIO = {
   numeroDocumento: '',
   nombres: '',
   apellidos: '',
-  nacionalidad: 'Peruana',
+  nacionalidad: '',
   fechaNacimiento: '',
   telefono: '',
   email: ''
@@ -155,7 +156,10 @@ export default function Huespedes() {
             <div className="fila-formulario">
               <div className="campo-grupo">
                 <label className="campo-etiqueta">Nacionalidad</label>
-                <input className="campo-entrada" value={modal.nacionalidad || ''} onChange={(e) => setModal({ ...modal, nacionalidad: e.target.value })} />
+                <SelectorNacionalidad
+                  valor={modal.nacionalidad || ''}
+                  alCambiar={(nacionalidad) => setModal({ ...modal, nacionalidad })}
+                />
               </div>
               <div className="campo-grupo">
                 <label className="campo-etiqueta">Fecha de Nacimiento</label>

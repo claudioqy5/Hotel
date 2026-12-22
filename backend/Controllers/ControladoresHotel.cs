@@ -491,6 +491,18 @@ public class HuespedesControlador : ControllerBase
         return Ok(lista);
     }
 
+    [HttpGet("nacionalidades")]
+    public async Task<IActionResult> ListarNacionalidades()
+    {
+        var lista = await _contexto.Huespedes
+            .Where(h => h.Nacionalidad != null && h.Nacionalidad.Trim() != "")
+            .Select(h => h.Nacionalidad!.Trim())
+            .Distinct()
+            .OrderBy(n => n)
+            .ToListAsync();
+        return Ok(lista);
+    }
+
     [HttpPost]
     public async Task<IActionResult> Crear([FromBody] SolicitudHuesped solicitud)
     {

@@ -16,6 +16,7 @@ import { api } from '../servicios/clienteApi';
 import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import InsigniaEstado from '../componentes/InsigniaEstado';
 import ModalBase from '../componentes/ModalBase';
+import SelectorNacionalidad from '../componentes/SelectorNacionalidad';
 import DetalleCuentaPanel from '../componentes/DetalleCuentaPanel';
 import {
   etiquetaTipoCuenta,
@@ -98,7 +99,7 @@ export default function RackHotelero() {
     numeroDocumento: '',
     nombres: '',
     apellidos: '',
-    nacionalidad: 'Peruana',
+    nacionalidad: '',
     telefono: ''
   });
 
@@ -346,7 +347,7 @@ export default function RackHotelero() {
       setHuespedes((prev) => [creado, ...prev]);
       setModalNueva((prev) => ({ ...prev, huespedTitularId: creado.huespedId }));
       setModalNuevoHuesped(false);
-      setNuevoHuesped({ tipoDocumento: 'DNI', numeroDocumento: '', nombres: '', apellidos: '', nacionalidad: 'Peruana', telefono: '' });
+      setNuevoHuesped({ tipoDocumento: 'DNI', numeroDocumento: '', nombres: '', apellidos: '', nacionalidad: '', telefono: '' });
     } catch (err) {
       error(err.message);
     }
@@ -638,8 +639,7 @@ export default function RackHotelero() {
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11.5 }}>
                 <span className="insignia insignia-info">HOSPEDADO</span>
                 <span className="insignia insignia-advertencia">CONFIRMADA</span>
-                <span className="insignia insignia-exito">SALIDA REGISTRADA</span>
-                <span className="insignia insignia-peligro">BLOQUEADA</span>
+                <span className="insignia insignia-neutro">PENDIENTE</span>                
               </div>
             </div>
           </div>
@@ -1356,7 +1356,10 @@ export default function RackHotelero() {
           <div className="fila-formulario">
             <div className="campo-grupo">
               <label className="campo-etiqueta">Nacionalidad</label>
-              <input className="campo-entrada" value={nuevoHuesped.nacionalidad} onChange={(e) => setNuevoHuesped({ ...nuevoHuesped, nacionalidad: e.target.value })} />
+              <SelectorNacionalidad
+                valor={nuevoHuesped.nacionalidad}
+                alCambiar={(nacionalidad) => setNuevoHuesped({ ...nuevoHuesped, nacionalidad })}
+              />
             </div>
             <div className="campo-grupo">
               <label className="campo-etiqueta">Teléfono</label>
@@ -1563,7 +1566,7 @@ export default function RackHotelero() {
                               reservaHabitacionId: rh.reservaHabitacionId,
                               modo: 'existente',
                               huespedId: huespedes[0]?.huespedId || '',
-                              nuevo: { tipoDocumento: 'DNI', numeroDocumento: '', nombres: '', apellidos: '', nacionalidad: 'Peruana' }
+                              nuevo: { tipoDocumento: 'DNI', numeroDocumento: '', nombres: '', apellidos: '', nacionalidad: '' }
                             })}
                           >
                             <UserPlus size={13} /> Acompañante

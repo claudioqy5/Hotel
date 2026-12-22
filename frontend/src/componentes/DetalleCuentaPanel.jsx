@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, CreditCard, FileText, Ban, Percent, Lock, Printer, X } from 'lucide-react';
+import { Plus, CreditCard, FileText, Trash2, Percent, Lock, Printer, X } from 'lucide-react';
 import { api } from '../servicios/clienteApi';
 import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import InsigniaEstado from './InsigniaEstado';
 import ModalBase from './ModalBase';
 import ComprobanteImprimible from './ComprobanteImprimible';
-import { etiquetaTipoCuenta, formatearFechaHora, formatearMoneda } from '../utilidades/formato';
+import { etiquetaTipoCuenta, formatearFecha, formatearHora, formatearMoneda } from '../utilidades/formato';
 import './DetalleCuentaPanel.css';
 
 export default function DetalleCuentaPanel({
@@ -183,11 +183,13 @@ export default function DetalleCuentaPanel({
               <h3 className="tarjeta-titulo">
                 Cuenta #{detalle.folioId} · {etiquetaTipoCuenta(detalle.tipoFolio)}
               </h3>
-              <div style={{ fontSize: 12.5, color: 'var(--texto-tenue)' }}>
-                {detalle.huesped?.nombreCompleto || 'Cliente Varios'}
-                {detalle.habitacionNumero ? ` · Hab. ${detalle.habitacionNumero}` : ''}
-                {detalle.codigoReserva ? ` · ${detalle.codigoReserva}` : ''}
-              </div>
+              {!enModal && (
+                <div style={{ fontSize: 12.5, color: 'var(--texto-tenue)' }}>
+                  {detalle.huesped?.nombreCompleto || 'Cliente Varios'}
+                  {detalle.habitacionNumero ? ` · Hab. ${detalle.habitacionNumero}` : ''}
+                  {detalle.codigoReserva ? ` · ${detalle.codigoReserva}` : ''}
+                </div>
+              )}
             </div>
             <div className="folio-encabezado-acciones">
               <InsigniaEstado valor={detalle.estado} />
@@ -221,7 +223,6 @@ export default function DetalleCuentaPanel({
               <table className="tabla-datos">
                 <thead>
                   <tr>
-                    <th>Tipo</th>
                     <th>Descripción</th>
                     <th>Cant.</th>
                     <th>Desc.</th>
@@ -232,7 +233,6 @@ export default function DetalleCuentaPanel({
                 <tbody>
                   {detalle.cargos.map((c) => (
                     <tr key={c.folioCargoId} className={c.anulado ? 'fila-anulada' : ''}>
-                      <td><span className="insignia insignia-neutro">{c.tipoCargo}</span></td>
                       <td>
                         <div>{c.descripcion}</div>
                         {c.comprobanteCodigo && !c.anulado && (
@@ -261,7 +261,7 @@ export default function DetalleCuentaPanel({
                               title="Anular cargo"
                               onClick={() => setModalAnulacion({ tipo: 'cargo', id: c.folioCargoId, motivo: '' })}
                             >
-                              <Ban size={12} />
+                              <Trash2 size={12} />
                             </button>
                           </div>
                         )}
@@ -306,10 +306,22 @@ export default function DetalleCuentaPanel({
                   {detalle.pagos.map((p) => (
                     <tr key={p.pagoId} className={p.anulado ? 'fila-anulada' : ''}>
                       <td><strong>{p.metodoPago}</strong></td>
-                      <td className="numeros-tabulares">{p.moneda} {p.montoOriginal} (TC: {p.tipoCambio})</td>
+                      <td>
+                        <div>{p.moneda}</div>
+                        {p.moneda !== 'PEN' && (
+                          <div style={{ fontSize: 11, color: 'var(--texto-tenue)', whiteSpace: 'nowrap' }}>
+                            (TC: {p.tipoCambio})
+                          </div>
+                        )}
+                      </td>
                       <td className="numeros-tabulares"><strong>{formatearMoneda(p.montoMonedaBase)}</strong></td>
                       <td>{p.numeroReferencia || '-'}</td>
-                      <td>{formatearFechaHora(p.fechaPago)}</td>
+                      <td>
+                        <div>{formatearFecha(p.fechaPago)}</div>
+                        <div style={{ fontSize: 11, color: 'var(--texto-tenue)', whiteSpace: 'nowrap' }}>
+                          {formatearHora(p.fechaPago)}
+                        </div>
+                      </td>
                       <td>
                         {!p.anulado && (
                           <button
@@ -318,7 +330,7 @@ export default function DetalleCuentaPanel({
                             title="Anular pago"
                             onClick={() => setModalAnulacion({ tipo: 'pago', id: p.pagoId, motivo: '' })}
                           >
-                            <Ban size={12} />
+                            <Trash2 size={12} />
                           </button>
                         )}
                       </td>
@@ -372,7 +384,7 @@ export default function DetalleCuentaPanel({
                                 className="boton boton-peligro boton-pequeno"
                                 onClick={() => setModalAnulacion({ tipo: 'comprobante', id: comp.comprobanteId, motivo: '' })}
                               >
-                                <Ban size={12} />
+                                <Trash2 size={12} />
                               </button>
                             )}
                           </div>

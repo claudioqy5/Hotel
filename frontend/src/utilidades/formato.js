@@ -18,6 +18,16 @@ export function formatearFecha(fecha) {
   });
 }
 
+export function formatearHora(fecha) {
+  if (!fecha) return '-';
+  const d = new Date(fecha);
+  if (Number.isNaN(d.getTime())) return '-';
+  return d.toLocaleTimeString('es-PE', {
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+}
+
 export function formatearFechaHora(fecha) {
   if (!fecha) return '-';
   const d = new Date(fecha);

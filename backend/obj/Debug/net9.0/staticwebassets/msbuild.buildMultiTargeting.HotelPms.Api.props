@@ -1,0 +1,3 @@
+﻿<Project>
+  <Import Project="..\build\HotelPms.Api.props" />
+</Project>
