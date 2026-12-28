@@ -1,0 +1,17 @@
+# Secretos / entorno local
+.env
+backend/appsettings.Development.json
+frontend/.env
+frontend/.env.local
+
+# Compilados y dependencias
+backend/bin/
+backend/obj/
+frontend/node_modules/
+frontend/dist/
+
+# Logs e IDEs
+*.log
+.vs/
+.vscode/
+.idea/

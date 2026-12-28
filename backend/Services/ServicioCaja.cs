@@ -27,15 +27,7 @@ public class ServicioCaja
         if (turnoPropio != null)
             return turnoPropio;
 
-        var cualquierTurno = await _contexto.TurnosCaja
-            .Include(t => t.Usuario)
-            .OrderByDescending(t => t.FechaApertura)
-            .FirstOrDefaultAsync(t => t.Estado == "ABIERTO");
-
-        if (cualquierTurno != null)
-            return cualquierTurno;
-
-        throw new ExcepcionNegocio("No existe un turno de caja abierto. Debe abrir caja antes de registrar pagos o movimientos.");
+        throw new ExcepcionNegocio("No tiene un turno de caja abierto. Abra su propio turno en Caja y Turnos antes de registrar pagos o movimientos.");
     }
 
     public async Task<TurnoCaja> AbrirTurnoAsync(int usuarioId, SolicitudAbrirCaja solicitud)

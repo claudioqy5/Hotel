@@ -46,6 +46,11 @@ public record SolicitudCheckIn(
     List<SolicitudCheckInHabitacion>? DetalleHabitaciones = null
 );
 
+public record SolicitudCheckOut(
+    string? TipoObservacion = null,
+    [MaxLength(500)] string? Observacion = null
+);
+
 public record SolicitudCambioHabitacion(
     int NuevaHabitacionId,
     int? NuevaTarifaId,

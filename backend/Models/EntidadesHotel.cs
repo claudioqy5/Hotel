@@ -118,4 +118,32 @@ public class Huesped
     public string? Email { get; set; }
 
     public DateTime FechaRegistro { get; set; } = DateTime.Now;
+
+    public bool Activo { get; set; } = true;
+
+    [MaxLength(20)]
+    public string? TipoObservacion { get; set; }
+
+    [MaxLength(500)]
+    public string? Observacion { get; set; }
+
+    public DateTime? FechaObservacion { get; set; }
+}
+
+[Table("ConfiguracionHotel")]
+public class ConfiguracionHotel
+{
+    [Key]
+    [DatabaseGenerated(DatabaseGeneratedOption.None)]
+    public int ConfiguracionHotelId { get; set; } = 1;
+
+    public int ToleranciaMinutos { get; set; } = 15;
+
+    [Column(TypeName = "decimal(10,4)")]
+    public decimal TipoCambioUsd { get; set; } = 3.75m;
+
+    [Column(TypeName = "decimal(10,4)")]
+    public decimal TipoCambioEur { get; set; } = 4.05m;
+
+    public DateTime FechaActualizacion { get; set; } = DateTime.Now;
 }

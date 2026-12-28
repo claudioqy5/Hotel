@@ -5,10 +5,30 @@
   align-items: start;
 }
 
+.pos-catalogo-columna {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - var(--alto-encabezado) - 2.75rem);
+  min-height: calc(100dvh - var(--alto-encabezado) - 2.75rem);
+}
+
 .pos-grilla-productos {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
+  margin-bottom: 14px;
+}
+
+@media (max-width: 1280px) {
+  .pos-grilla-productos {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .pos-grilla-productos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .pos-tarjeta-producto {
@@ -292,9 +312,38 @@
   text-align: right;
 }
 
+.pos-paginacion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: auto;
+  padding: 10px 14px;
+  background: var(--fondo-tarjeta);
+  border: 1px solid var(--borde-suave);
+  border-radius: var(--radio-md);
+}
+
+.pos-paginacion-info {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--texto-secundario);
+}
+
+.pos-paginacion-vacia {
+  margin-top: 14px;
+  text-align: center;
+  color: var(--texto-tenue);
+  font-size: 13px;
+}
+
 @media (max-width: 960px), (max-height: 680px) {
   .pos-disposicion {
     grid-template-columns: 1fr;
+  }
+
+  .pos-catalogo-columna {
+    min-height: auto;
   }
 
   .pos-carrito {

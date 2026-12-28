@@ -240,7 +240,7 @@ export default function Inventario() {
                           </button>
                           <button
                             type="button"
-                            className="boton boton-peligro boton-pequeno"
+                            className="boton boton-secundario boton-pequeno"
                             title="Eliminar producto"
                             onClick={() => eliminarProducto(p)}
                           >

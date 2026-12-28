@@ -27,6 +27,7 @@ public class ContextoHotel : DbContext
     public DbSet<IncidenciaMantenimiento> IncidenciasMantenimiento => Set<IncidenciaMantenimiento>();
     public DbSet<BitacoraTurno> BitacoraTurnos => Set<BitacoraTurno>();
     public DbSet<ObjetoPerdido> ObjetosPerdidos => Set<ObjetoPerdido>();
+    public DbSet<ConfiguracionHotel> ConfiguracionesHotel => Set<ConfiguracionHotel>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

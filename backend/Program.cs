@@ -105,6 +105,17 @@ using (var alcance = aplicacion.Services.CreateScope())
     {
         try
         {
+            await contexto.Database.ExecuteSqlRawAsync(
+                "IF COL_LENGTH('Huespedes', 'Activo') IS NULL ALTER TABLE Huespedes ADD Activo bit NOT NULL CONSTRAINT DF_Huespedes_Activo DEFAULT (1); " +
+                "IF COL_LENGTH('Huespedes', 'TipoObservacion') IS NULL ALTER TABLE Huespedes ADD TipoObservacion nvarchar(20) NULL; " +
+                "IF COL_LENGTH('Huespedes', 'Observacion') IS NULL ALTER TABLE Huespedes ADD Observacion nvarchar(500) NULL; " +
+                "IF COL_LENGTH('Huespedes', 'FechaObservacion') IS NULL ALTER TABLE Huespedes ADD FechaObservacion datetime2 NULL; " +
+                "IF OBJECT_ID('ConfiguracionHotel', 'U') IS NULL BEGIN " +
+                "CREATE TABLE ConfiguracionHotel (ConfiguracionHotelId int NOT NULL PRIMARY KEY, ToleranciaMinutos int NOT NULL DEFAULT (15), TipoCambioUsd decimal(10,4) NOT NULL DEFAULT (3.7500), TipoCambioEur decimal(10,4) NOT NULL DEFAULT (4.0500), FechaActualizacion datetime2 NOT NULL DEFAULT (GETDATE())); " +
+                "END; " +
+                "IF NOT EXISTS (SELECT 1 FROM ConfiguracionHotel WHERE ConfiguracionHotelId = 1) BEGIN " +
+                "INSERT INTO ConfiguracionHotel (ConfiguracionHotelId, ToleranciaMinutos, TipoCambioUsd, TipoCambioEur, FechaActualizacion) VALUES (1, 15, 3.7500, 4.0500, GETDATE()); " +
+                "END;");
             await SemillaDatos.InicializarAsync(contexto);
             break;
         }

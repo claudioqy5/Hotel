@@ -1,4 +1,5 @@
-const BASE_API = '/api';
+const URL_BASE_CONFIG = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const BASE_API = `${URL_BASE_CONFIG}/api`;
 
 export async function peticionApi(ruta, opciones = {}) {
   const token = localStorage.getItem('hotel_token');

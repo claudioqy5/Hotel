@@ -18,17 +18,44 @@ export default function SeguridadAuditoria() {
 
   const [modalUsuario, setModalUsuario] = useState(null);
   const [modalClave, setModalClave] = useState(null);
+  const [config, setConfig] = useState({
+    toleranciaMinutos: 15,
+    tipoCambioUsd: 3.75,
+    tipoCambioEur: 4.05,
+    fechaActualizacion: null
+  });
+  const [guardandoConfig, setGuardandoConfig] = useState(false);
 
   const cargar = async () => {
     try {
-      const [u, l] = await Promise.all([
+      const [u, l, cfg] = await Promise.all([
         api.obtener('/usuarios'),
-        api.obtener(`/auditoria?accion=${encodeURIComponent(filtroAccion)}&tabla=${encodeURIComponent(filtroTabla)}`)
+        api.obtener(`/auditoria?accion=${encodeURIComponent(filtroAccion)}&tabla=${encodeURIComponent(filtroTabla)}`),
+        api.obtener('/configuracion').catch(() => null)
       ]);
       setUsuarios(u);
       setLogs(l);
+      if (cfg) setConfig(cfg);
     } catch (err) {
       error(err.message);
+    }
+  };
+
+  const guardarConfiguracion = async (e) => {
+    e.preventDefault();
+    setGuardandoConfig(true);
+    try {
+      const actualizado = await api.actualizar('/configuracion', {
+        toleranciaMinutos: Number(config.toleranciaMinutos),
+        tipoCambioUsd: Number(config.tipoCambioUsd),
+        tipoCambioEur: Number(config.tipoCambioEur)
+      });
+      setConfig(actualizado);
+      exito('Configuración del hotel guardada.');
+    } catch (err) {
+      error(err.message);
+    } finally {
+      setGuardandoConfig(false);
     }
   };
 
@@ -74,6 +101,9 @@ export default function SeguridadAuditoria() {
         </button>
         <button type="button" className={`pestana ${pestana === 'auditoria' ? 'activa' : ''}`} onClick={() => setPestana('auditoria')}>
           Historial de Cambios (Auditoría)
+        </button>
+        <button type="button" className={`pestana ${pestana === 'configuracion' ? 'activa' : ''}`} onClick={() => setPestana('configuracion')}>
+          Configuración
         </button>
       </div>
 
@@ -198,6 +228,70 @@ export default function SeguridadAuditoria() {
         </div>
       )}
 
+      {pestana === 'configuracion' && (
+        <div className="tarjeta" style={{ maxWidth: 640 }}>
+          <div className="tarjeta-encabezado">
+            <h3 className="tarjeta-titulo">Configuración General del Hotel</h3>
+            {config.fechaActualizacion && (
+              <span style={{ fontSize: 12, color: 'var(--texto-tenue)' }}>
+                Última actualización: {formatearFechaHora(config.fechaActualizacion)}
+              </span>
+            )}
+          </div>
+          <p style={{ fontSize: 13, color: 'var(--texto-secundario)', marginTop: 0, marginBottom: 18 }}>
+            Solo el administrador puede modificar estos valores. Se aplican automáticamente en <strong>Calendario y Reservas</strong>, <strong>Ventas (Tienda)</strong> y <strong>Cuentas y Cobros</strong>.
+          </p>
+          <form onSubmit={guardarConfiguracion}>
+            <div className="campo-grupo">
+              <label className="campo-etiqueta">Tolerancia de salida (minutos)</label>
+              <input
+                type="number"
+                min="0"
+                max="180"
+                className="campo-entrada"
+                value={config.toleranciaMinutos}
+                onChange={(e) => setConfig({ ...config, toleranciaMinutos: e.target.value })}
+                required
+              />
+              <div style={{ fontSize: 11.5, color: 'var(--texto-tenue)', marginTop: 4 }}>
+                Plazo después de la hora de salida para desocupar la habitación sin marcarla como vencida ni cobrar tiempo extra.
+              </div>
+            </div>
+
+            <div className="fila-formulario">
+              <div className="campo-grupo">
+                <label className="campo-etiqueta">Tipo de cambio USD (S/)</label>
+                <input
+                  type="number"
+                  step="0.0001"
+                  min="0.01"
+                  className="campo-entrada"
+                  value={config.tipoCambioUsd}
+                  onChange={(e) => setConfig({ ...config, tipoCambioUsd: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="campo-grupo">
+                <label className="campo-etiqueta">Tipo de cambio EUR (S/)</label>
+                <input
+                  type="number"
+                  step="0.0001"
+                  min="0.01"
+                  className="campo-entrada"
+                  value={config.tipoCambioEur}
+                  onChange={(e) => setConfig({ ...config, tipoCambioEur: e.target.value })}
+                  required
+                />
+              </div>
+            </div>
+
+            <button type="submit" className="boton boton-primario" disabled={guardandoConfig}>
+              {guardandoConfig ? 'Guardando...' : 'Guardar Configuración'}
+            </button>
+          </form>
+        </div>
+      )}
+
       <ModalBase abierto={!!modalUsuario} titulo={modalUsuario?.usuarioId ? 'Editar Usuario' : 'Crear Usuario'} alCerrar={() => setModalUsuario(null)}>
         {modalUsuario && (
           <form onSubmit={guardarUsuario}>
@@ -233,7 +327,7 @@ export default function SeguridadAuditoria() {
                 <select className="campo-seleccion" value={modalUsuario.rol} onChange={(e) => setModalUsuario({ ...modalUsuario, rol: e.target.value })}>
                   <option value="ADMINISTRADOR">ADMINISTRADOR</option>
                   <option value="RECEPCIONISTA">RECEPCIONISTA</option>
-                  <option value="HOUSEKEEPING">HOUSEKEEPING</option>
+                  <option value="HOUSEKEEPING">LIMPIEZA</option>
                   <option value="MANTENIMIENTO">MANTENIMIENTO</option>
                 </select>
               </div>

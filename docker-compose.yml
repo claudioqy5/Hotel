@@ -5,11 +5,14 @@ services:
     restart: unless-stopped
     environment:
       ACCEPT_EULA: "Y"
-      MSSQL_SA_PASSWORD: "${SQL_CONTRASENA:-HotelPms!2026Segura}"
+      MSSQL_SA_PASSWORD: "${SQL_CONTRASENA}"
       MSSQL_PID: "Express"
+      MSSQL_MEMORY_LIMIT_MB: "${SQL_MEMORIA_MB:-1536}"
       TZ: "America/Lima"
-    ports:
-      - "${PUERTO_SQL:-1433}:1433"
+    # No se expone el puerto 1433 a internet; solo accesible dentro de la red Docker.
+    # Si alguna vez necesitas conectarte desde el host, descomenta la línea de abajo:
+    # ports:
+    #   - "127.0.0.1:${PUERTO_SQL:-1433}:1433"
     volumes:
       - datos_sqlserver:/var/opt/mssql
     healthcheck:
@@ -18,6 +21,7 @@ services:
       timeout: 5s
       retries: 15
       start_period: 20s
+    mem_limit: 2g
     networks:
       - red-hotel
 
@@ -28,7 +32,7 @@ services:
       bd-sqlserver:
         condition: service_healthy
     environment:
-      SA_PASSWORD: "${SQL_CONTRASENA:-HotelPms!2026Segura}"
+      SA_PASSWORD: "${SQL_CONTRASENA}"
     volumes:
       - ./database:/scripts:ro
     entrypoint: ["/bin/bash", "/scripts/init-db.sh"]
@@ -48,27 +52,17 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: "Production"
       ASPNETCORE_URLS: "http://+:8080"
-      ConnectionStrings__ConexionHotel: "Server=bd-sqlserver,1433;Database=HotelPMS;User Id=sa;Password=${SQL_CONTRASENA:-HotelPms!2026Segura};TrustServerCertificate=True;MultipleActiveResultSets=True"
-      Jwt__Clave: "${JWT_CLAVE:-ClaveSecretaSuperSeguraHotelPms2026ParaProduccionVps!}"
+      ConnectionStrings__ConexionHotel: "Server=bd-sqlserver,1433;Database=HotelPMS;User Id=sa;Password=${SQL_CONTRASENA};TrustServerCertificate=True;MultipleActiveResultSets=True"
+      Jwt__Clave: "${JWT_CLAVE}"
       Jwt__Emisor: "${JWT_EMISOR:-HotelPmsApi}"
       Jwt__Audiencia: "${JWT_AUDIENCIA:-HotelPmsCliente}"
       ConfiguracionHotel__TasaImpuesto: "${IMPUESTO_TASA:-0.18}"
       TZ: "America/Lima"
+    # Solo escucha en localhost del VPS para que Nginx haga proxy reverso con SSL.
+    # Usa un puerto libre que no choque con tus otros proyectos (ej. 5055).
     ports:
-      - "${PUERTO_API:-5000}:8080"
-    networks:
-      - red-hotel
-
-  cliente-web:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-    container_name: hotelpms-web
-    restart: unless-stopped
-    depends_on:
-      - servidor-api
-    ports:
-      - "${PUERTO_WEB:-80}:80"
+      - "127.0.0.1:${PUERTO_API:-5055}:8080"
+    mem_limit: 512m
     networks:
       - red-hotel
 

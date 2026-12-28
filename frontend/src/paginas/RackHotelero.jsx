@@ -112,17 +112,23 @@ export default function RackHotelero() {
   const [modalRoomMove, setModalRoomMove] = useState(null);
   const [modalAcompanante, setModalAcompanante] = useState(null);
   const [modalLlaves, setModalLlaves] = useState(null);
+  const [modalCheckOut, setModalCheckOut] = useState(null);
   const [ahoraMs, setAhoraMs] = useState(() => Date.now());
-  const [toleranciaMinutos, setToleranciaMinutos] = useState(() => {
-    const guardado = localStorage.getItem('hotel_tolerancia_minutos');
-    if (guardado === null || guardado === '') return 15;
-    const num = Number(guardado);
-    return Number.isFinite(num) && num >= 0 && num <= 180 ? Math.floor(num) : 15;
-  });
+  const [toleranciaMinutos, setToleranciaMinutos] = useState(15);
 
   useEffect(() => {
     const id = setInterval(() => setAhoraMs(Date.now()), 1000);
     return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    api.obtener('/configuracion')
+      .then((cfg) => {
+        if (typeof cfg?.toleranciaMinutos === 'number') {
+          setToleranciaMinutos(cfg.toleranciaMinutos);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const cargarRack = async () => {
@@ -416,15 +422,32 @@ export default function RackHotelero() {
     }
   };
 
-  const ejecutarCheckOut = async () => {
+  const abrirModalCheckOut = () => {
+    setModalCheckOut({
+      tipoObservacion: '',
+      observacion: ''
+    });
+  };
+
+  const ejecutarCheckOut = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
     try {
-      await api.enviar(`/reservas/${detalleReserva.reservaId}/check-out?toleranciaMinutos=${toleranciaMinutos}`, {});
-      exito('Salida registrada. Habitación marcada como SUCIA.');
+      const obsTexto = (modalCheckOut?.observacion || '').trim();
+      const cuerpo = obsTexto
+        ? {
+            tipoObservacion: modalCheckOut?.tipoObservacion || 'NEUTRAL',
+            observacion: obsTexto
+          }
+        : {};
+      await api.enviar(`/reservas/${detalleReserva.reservaId}/check-out?toleranciaMinutos=${toleranciaMinutos}`, cuerpo);
+      exito(obsTexto ? 'Salida registrada y observación guardada en el perfil del huésped.' : 'Salida registrada. Habitación marcada como SUCIA.');
+      setModalCheckOut(null);
       setVersionCuenta((v) => v + 1);
       await abrirDetalle(detalleReserva.reservaId, false);
       cargarRack();
     } catch (err) {
       error(err.message);
+      setModalCheckOut(null);
       setVersionCuenta((v) => v + 1);
       await abrirDetalle(detalleReserva.reservaId, false);
       cargarRack();
@@ -615,25 +638,12 @@ export default function RackHotelero() {
                   <option value={21}>21 días</option>
                   <option value={30}>30 días</option>
                 </select>
-                <label
+                <span
                   className="rack-tolerancia-control"
-                  title="Minutos de tolerancia después de la hora de salida para desocupar la habitación sin marcarla como vencida ni cobrar tiempo extra"
+                  title="Configurado por el Administrador en Usuarios y Registro → Configuración"
                 >
-                  <span>Tolerancia:</span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="180"
-                    className="campo-entrada rack-tolerancia-input"
-                    value={toleranciaMinutos}
-                    onChange={(e) => {
-                      const val = e.target.value === '' ? 0 : Math.min(180, Math.max(0, Math.floor(Number(e.target.value))));
-                      setToleranciaMinutos(val);
-                      localStorage.setItem('hotel_tolerancia_minutos', String(val));
-                    }}
-                  />
-                  <span>min</span>
-                </label>
+                  <Clock size={12} /> Tolerancia: <strong>{toleranciaMinutos} min</strong>
+                </span>
               </div>
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11.5 }}>
@@ -664,6 +674,21 @@ export default function RackHotelero() {
                 {rack.habitaciones.map((hab) => {
                   const estadiaHab = estadiaActivaPorHab.get(hab.habitacionId);
                   const cuentaHab = estadiaHab ? formatearCuentaRegresiva(estadiaHab.fechaFin, ahoraMs, toleranciaMinutos) : null;
+                  const finEstadiaHab = estadiaHab ? new Date(estadiaHab.fechaFin) : null;
+                  const ahoraFecha = new Date(ahoraMs);
+                  const finHoy = new Date(ahoraFecha.getFullYear(), ahoraFecha.getMonth(), ahoraFecha.getDate(), 23, 59, 59, 999);
+
+                  let ultimoIsoExcedido = null;
+                  if (estadiaHab && cuentaHab?.vencido && finEstadiaHab) {
+                    for (const d of listaDias) {
+                      const isoTmp = d.toISOString().slice(0, 10);
+                      const dIni = new Date(`${isoTmp}T00:00:00`);
+                      const dFin = new Date(`${isoTmp}T23:59:59`);
+                      if (dFin > finEstadiaHab && dIni <= finHoy) {
+                        ultimoIsoExcedido = isoTmp;
+                      }
+                    }
+                  }
 
                   return (
                   <tr key={hab.habitacionId}>
@@ -701,33 +726,53 @@ export default function RackHotelero() {
                         return ini <= diaFin && fin > diaInicio;
                       });
 
-                      const mostrarCronoBloque =
-                        reservaEnCelda?.estado === 'EN_CASA' &&
-                        celdaCronoPorClave.get(`${hab.habitacionId}-${reservaEnCelda.reservaId}`) === iso;
+                      const esDiaExcedido = Boolean(
+                        estadiaHab &&
+                        cuentaHab?.vencido &&
+                        finEstadiaHab &&
+                        diaFin > finEstadiaHab &&
+                        diaInicio <= finHoy
+                      );
+                      const esBloqueExcedidoSolo = esDiaExcedido && !reservaEnCelda;
+                      const esConflictoConVencida = esDiaExcedido && reservaEnCelda && reservaEnCelda.reservaId !== estadiaHab.reservaId;
+                      const esMismoBloqueVencido = esDiaExcedido && reservaEnCelda && reservaEnCelda.reservaId === estadiaHab.reservaId;
+
+                      const mostrarCronoBloque = esBloqueExcedidoSolo || esMismoBloqueVencido
+                        ? iso === ultimoIsoExcedido
+                        : (reservaEnCelda?.estado === 'EN_CASA' &&
+                          !cuentaHab?.vencido &&
+                          celdaCronoPorClave.get(`${hab.habitacionId}-${reservaEnCelda.reservaId}`) === iso);
+
                       const cuentaBloque = mostrarCronoBloque
-                        ? formatearCuentaRegresiva(reservaEnCelda.fechaFin, ahoraMs, toleranciaMinutos)
+                        ? (esBloqueExcedidoSolo || esMismoBloqueVencido
+                            ? cuentaHab
+                            : formatearCuentaRegresiva(reservaEnCelda.fechaFin, ahoraMs, toleranciaMinutos))
                         : null;
 
                       return (
                         <td
                           key={iso}
-                          className={`rack-celda-dia ${hab.estadoOperativo === 'BLOQUEADA' ? 'rack-celda-bloqueada' : ''}`}
+                          className={`rack-celda-dia ${hab.estadoOperativo === 'BLOQUEADA' ? 'rack-celda-bloqueada' : ''} ${esConflictoConVencida ? 'rack-celda-conflicto-vencida' : ''}`}
                           onClick={() => {
                             if (reservaEnCelda) {
                               abrirDetalle(reservaEnCelda.reservaId);
+                            } else if (esBloqueExcedidoSolo) {
+                              abrirDetalle(estadiaHab.reservaId);
                             } else if (hab.estadoOperativo !== 'BLOQUEADA') {
                               abrirModalCrear(false, hab, iso);
                             }
                           }}
                           title={
                             reservaEnCelda
-                              ? `${reservaEnCelda.codigoReserva} - ${reservaEnCelda.huesped}${cuentaBloque ? ` (${cuentaBloque.textoLargo})` : ''}`
-                              : `Reservar Hab. ${hab.numero} (${iso})`
+                              ? `${reservaEnCelda.codigoReserva} - ${reservaEnCelda.huesped}${esConflictoConVencida ? ` (Conflicto: ${estadiaHab.huesped} vencida)` : cuentaBloque ? ` (${cuentaBloque.textoLargo})` : ''}`
+                              : esBloqueExcedidoSolo
+                                ? `${estadiaHab.codigoReserva} - ${estadiaHab.huesped} (${cuentaHab.textoLargo})`
+                                : `Reservar Hab. ${hab.numero} (${iso})`
                           }
                         >
-                          {reservaEnCelda && (
+                          {reservaEnCelda ? (
                             <div
-                              className={`rack-bloque ${reservaEnCelda.estado} ${cuentaBloque ? 'con-crono' : ''} ${cuentaBloque?.vencido ? 'vencido' : cuentaBloque?.enTolerancia ? 'en-tolerancia' : cuentaBloque?.porVencer ? 'por-vencer' : ''}`}
+                              className={`rack-bloque ${reservaEnCelda.estado} ${cuentaBloque ? 'con-crono' : ''} ${esMismoBloqueVencido || cuentaBloque?.vencido ? 'vencido' : cuentaBloque?.enTolerancia ? 'en-tolerancia' : cuentaBloque?.porVencer ? 'por-vencer' : ''}`}
                             >
                               <span className="rack-bloque-nombre">
                                 {reservaEnCelda.huesped.split(' ')[0]}
@@ -738,7 +783,18 @@ export default function RackHotelero() {
                                 </span>
                               )}
                             </div>
-                          )}
+                          ) : esBloqueExcedidoSolo ? (
+                            <div className={`rack-bloque EN_CASA vencido ${cuentaBloque ? 'con-crono' : ''}`}>
+                              <span className="rack-bloque-nombre">
+                                {estadiaHab.huesped.split(' ')[0]}
+                              </span>
+                              {cuentaBloque && (
+                                <span className="rack-bloque-crono numeros-tabulares">
+                                  <Clock size={9} /> {cuentaBloque.textoCorto}
+                                </span>
+                              )}
+                            </div>
+                          ) : null}
                         </td>
                       );
                     })}
@@ -980,6 +1036,17 @@ export default function RackHotelero() {
                     <UserPlus size={14} />
                   </button>
                 </div>
+                {(() => {
+                  const sel = huespedes.find((h) => String(h.huespedId) === String(modalNueva.huespedTitularId));
+                  if (!sel?.observacion) return null;
+                  const tipo = sel.tipoObservacion === 'MALA' ? 'mala' : sel.tipoObservacion === 'BUENA' ? 'buena' : 'neutral';
+                  const titulo = tipo === 'mala' ? 'Advertencia sobre este huésped' : tipo === 'buena' ? 'Buena referencia del huésped' : 'Nota del huésped';
+                  return (
+                    <div className={`huesped-obs-alerta ${tipo}`}>
+                      <strong>{titulo}:</strong> {sel.observacion}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="campo-grupo">
@@ -1392,6 +1459,19 @@ export default function RackHotelero() {
                 <div style={{ fontSize: 12.5, color: 'var(--texto-tenue)', marginTop: 2 }}>
                   {detalleReserva.huespedTitular?.tipoDocumento} {detalleReserva.huespedTitular?.numeroDocumento} · Canal: {detalleReserva.canal}
                 </div>
+                {detalleReserva.huespedTitular?.observacion && (() => {
+                  const tipo = detalleReserva.huespedTitular.tipoObservacion === 'MALA'
+                    ? 'mala'
+                    : detalleReserva.huespedTitular.tipoObservacion === 'BUENA'
+                      ? 'buena'
+                      : 'neutral';
+                  const titulo = tipo === 'mala' ? 'Advertencia del huésped' : tipo === 'buena' ? 'Buena referencia' : 'Observación';
+                  return (
+                    <div className={`huesped-obs-alerta ${tipo}`} style={{ marginTop: 8 }}>
+                      <strong>{titulo}:</strong> {detalleReserva.huespedTitular.observacion}
+                    </div>
+                  );
+                })()}
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 {cuentaDetalleModal && (
@@ -1414,7 +1494,7 @@ export default function RackHotelero() {
                   </>
                 )}
                 {detalleReserva.estado === 'EN_CASA' && (
-                  <button type="button" className="boton boton-primario boton-pequeno" onClick={ejecutarCheckOut}>
+                  <button type="button" className="boton boton-primario boton-pequeno" onClick={abrirModalCheckOut}>
                     <LogOut size={14} /> Registrar Salida
                   </button>
                 )}
@@ -1808,6 +1888,72 @@ export default function RackHotelero() {
             )}
 
             <button type="submit" className="boton boton-primario">Agregar Acompañante</button>
+          </form>
+        )}
+      </ModalBase>
+
+      {/* Modal Confirmar Salida con Observación del Huésped */}
+      <ModalBase
+        abierto={!!modalCheckOut}
+        titulo="Registrar Salida"
+        alCerrar={() => setModalCheckOut(null)}
+      >
+        {modalCheckOut && detalleReserva && (
+          <form onSubmit={ejecutarCheckOut}>
+            <div style={{ marginBottom: 12, fontSize: 13.5, color: 'var(--texto-principal)' }}>
+              ¿Confirmas la salida de <strong>{detalleReserva.huespedTitular?.nombres} {detalleReserva.huespedTitular?.apellidos}</strong>?
+              <div style={{ fontSize: 12, color: 'var(--texto-tenue)', marginTop: 2 }}>
+                La habitación pasará a estado disponible y marcada como sucia para limpieza.
+              </div>
+            </div>
+
+            {detalleReserva.huespedTitular?.observacion && (
+              <div
+                className={`huesped-obs-alerta ${detalleReserva.huespedTitular.tipoObservacion === 'MALA' ? 'mala' : detalleReserva.huespedTitular.tipoObservacion === 'BUENA' ? 'buena' : 'neutral'}`}
+                style={{ marginBottom: 12 }}
+              >
+                <strong>Observación previa:</strong> {detalleReserva.huespedTitular.observacion}
+              </div>
+            )}
+
+            <div className="campo-grupo">
+              <label className="campo-etiqueta">Observación sobre el huésped (opcional)</label>
+              <select
+                className="campo-seleccion"
+                value={modalCheckOut.tipoObservacion}
+                onChange={(e) => setModalCheckOut({ ...modalCheckOut, tipoObservacion: e.target.value })}
+              >
+                <option value="">Sin observación</option>
+                <option value="BUENA">Buena (recomendado / excelente comportamiento)</option>
+                <option value="MALA">Mala / Advertencia (daños, deuda, mal comportamiento)</option>
+                <option value="NEUTRAL">Nota general</option>
+              </select>
+            </div>
+
+            <div className="campo-grupo">
+              <label className="campo-etiqueta">Comentario (se verá en sus próximas estadías)</label>
+              <textarea
+                className="campo-entrada"
+                rows={3}
+                maxLength={500}
+                placeholder="Ej: Dejó todo ordenado / Dejó el control remoto roto / Hizo mucho ruido..."
+                value={modalCheckOut.observacion}
+                onChange={(e) => setModalCheckOut({
+                  ...modalCheckOut,
+                  observacion: e.target.value,
+                  tipoObservacion: modalCheckOut.tipoObservacion || (e.target.value.trim() ? 'NEUTRAL' : '')
+                })}
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="boton boton-secundario" onClick={() => setModalCheckOut(null)}>
+                Cancelar
+              </button>
+              <button type="submit" className="boton boton-primario">
+                <LogOut size={14} /> Confirmar Salida
+              </button>
+            </div>
           </form>
         )}
       </ModalBase>

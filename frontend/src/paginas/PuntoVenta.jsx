@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ShoppingBag, Trash2, CheckCircle2 } from 'lucide-react';
+import { ShoppingBag, Trash2, CheckCircle2, ChevronLeft, ChevronRight } from 'lucide-react';
 import { api } from '../servicios/clienteApi';
 import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import ComprobanteImprimible from '../componentes/ComprobanteImprimible';
@@ -13,6 +13,7 @@ export default function PuntoVenta() {
   const [foliosAbiertos, setFoliosAbiertos] = useState([]);
   const [buscar, setBuscar] = useState('');
   const [categoria, setCategoria] = useState('');
+  const [pagina, setPagina] = useState(1);
   const [carrito, setCarrito] = useState([]);
 
   const [destino, setDestino] = useState('VENTA_DIRECTA'); // VENTA_DIRECTA | CARGO_HABITACION
@@ -21,6 +22,7 @@ export default function PuntoVenta() {
   const [metodoPago, setMetodoPago] = useState('EFECTIVO');
   const [moneda, setMoneda] = useState('PEN');
   const [tipoCambio, setTipoCambio] = useState(1);
+  const [configTc, setConfigTc] = useState({ usd: 3.75, eur: 4.05 });
   const [numeroReferencia, setNumeroReferencia] = useState('');
   const [tipoComprobante, setTipoComprobante] = useState('TICKET');
   const [documentoCliente, setDocumentoCliente] = useState('00000000');
@@ -30,15 +32,22 @@ export default function PuntoVenta() {
 
   const cargar = async () => {
     try {
-      const [prods, folios] = await Promise.all([
-        api.obtener('/productos?soloVendibles=true'),
-        api.obtener('/folios?estado=ABIERTO')
+      const [prods, folios, cfg] = await Promise.all([
+        api.obtener('/productos?soloVendibles=true&ordenarPorVentas=true'),
+        api.obtener('/folios?estado=ABIERTO'),
+        api.obtener('/configuracion').catch(() => null)
       ]);
       setProductos(prods);
       const foliosHab = folios.filter((f) => f.tipoFolio !== 'VENTA_DIRECTA');
       setFoliosAbiertos(foliosHab);
       if (foliosHab.length > 0 && !folioIdHabitacion) {
         setFolioIdHabitacion(String(foliosHab[0].folioId));
+      }
+      if (cfg) {
+        setConfigTc({
+          usd: Number(cfg.tipoCambioUsd) > 0 ? Number(cfg.tipoCambioUsd) : 3.75,
+          eur: Number(cfg.tipoCambioEur) > 0 ? Number(cfg.tipoCambioEur) : 4.05
+        });
       }
     } catch (err) {
       error(err.message);
@@ -196,9 +205,15 @@ export default function PuntoVenta() {
     return true;
   });
 
+  const PRODUCTOS_POR_PAGINA = 15; // 3 filas x 5 columnas
+  const totalPaginas = Math.max(1, Math.ceil(filtrados.length / PRODUCTOS_POR_PAGINA));
+  const paginaSegura = Math.min(pagina, totalPaginas);
+  const inicioPagina = (paginaSegura - 1) * PRODUCTOS_POR_PAGINA;
+  const visibles = filtrados.slice(inicioPagina, inicioPagina + PRODUCTOS_POR_PAGINA);
+
   return (
     <div className="pos-disposicion">
-      <div>
+      <div className="pos-catalogo-columna">
         <div className="tarjeta" style={{ marginBottom: 14 }}>
           <div className="barra-filtros" style={{ marginBottom: 0 }}>
             <input
@@ -206,9 +221,20 @@ export default function PuntoVenta() {
               style={{ flex: '1 1 220px' }}
               placeholder="Buscar producto o escanear código de barras..."
               value={buscar}
-              onChange={(e) => setBuscar(e.target.value)}
+              onChange={(e) => {
+                setBuscar(e.target.value);
+                setPagina(1);
+              }}
             />
-            <select className="campo-seleccion" style={{ width: 180 }} value={categoria} onChange={(e) => setCategoria(e.target.value)}>
+            <select
+              className="campo-seleccion"
+              style={{ width: 180 }}
+              value={categoria}
+              onChange={(e) => {
+                setCategoria(e.target.value);
+                setPagina(1);
+              }}
+            >
               <option value="">Todas las categorías</option>
               {categorias.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
@@ -216,7 +242,7 @@ export default function PuntoVenta() {
         </div>
 
         <div className="pos-grilla-productos">
-          {filtrados.map((p) => (
+          {visibles.map((p) => (
             <button
               key={p.productoId}
               type="button"
@@ -240,6 +266,34 @@ export default function PuntoVenta() {
             </button>
           ))}
         </div>
+
+        {filtrados.length === 0 ? (
+          <div className="tarjeta pos-paginacion-vacia">
+            No se encontraron productos con ese filtro.
+          </div>
+        ) : (
+          <div className="pos-paginacion">
+            <button
+              type="button"
+              className="boton boton-secundario boton-pequeno"
+              disabled={paginaSegura <= 1}
+              onClick={() => setPagina((prev) => Math.max(1, prev - 1))}
+            >
+              <ChevronLeft size={14} /> Anterior
+            </button>
+            <span className="pos-paginacion-info numeros-tabulares">
+              Página {paginaSegura} de {totalPaginas} · {inicioPagina + 1}–{Math.min(inicioPagina + PRODUCTOS_POR_PAGINA, filtrados.length)} de {filtrados.length}
+            </span>
+            <button
+              type="button"
+              className="boton boton-secundario boton-pequeno"
+              disabled={paginaSegura >= totalPaginas}
+              onClick={() => setPagina((prev) => Math.min(totalPaginas, prev + 1))}
+            >
+              Siguiente <ChevronRight size={14} />
+            </button>
+          </div>
+        )}
       </div>
 
       <form className="tarjeta pos-carrito" onSubmit={procesarVenta}>
@@ -342,23 +396,25 @@ export default function PuntoVenta() {
                   aria-label="Moneda"
                   value={moneda}
                   onChange={(e) => {
-                    setMoneda(e.target.value);
-                    setTipoCambio(e.target.value === 'PEN' ? 1 : 3.75);
+                    const nuevaMon = e.target.value;
+                    setMoneda(nuevaMon);
+                    setTipoCambio(nuevaMon === 'PEN' ? 1 : nuevaMon === 'EUR' ? configTc.eur : configTc.usd);
                     setDineroRecibido('');
                   }}
                 >
                   <option value="PEN">PEN (S/)</option>
                   <option value="USD">USD ($)</option>
+                  <option value="EUR">EUR (€)</option>
                 </select>
 
                 {moneda !== 'PEN' && (
-                  <label className="pos-campo-prefijo" title="Tipo de Cambio">
+                  <label className="pos-campo-prefijo" title="Configurado por el Administrador en Usuarios y Registro → Configuración">
                     <span>T.C.</span>
                     <input
                       type="number"
                       step="0.0001"
                       value={tipoCambio}
-                      onChange={(e) => setTipoCambio(e.target.value)}
+                      readOnly
                     />
                   </label>
                 )}

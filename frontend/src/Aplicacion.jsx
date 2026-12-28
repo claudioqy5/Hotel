@@ -5,6 +5,7 @@ import { ProveedorNotificaciones } from './contextos/ContextoNotificaciones';
 import BarraLateral from './componentes/BarraLateral';
 import Encabezado from './componentes/Encabezado';
 import RutaProtegida from './componentes/RutaProtegida';
+import BotAyuda from './componentes/BotAyuda';
 
 import InicioSesion from './paginas/InicioSesion';
 import PanelPrincipal from './paginas/PanelPrincipal';
@@ -51,6 +52,7 @@ function DisenoConBarra({ children }) {
         />
         <main className="area-pagina">{children}</main>
       </div>
+      <BotAyuda />
     </div>
   );
 }

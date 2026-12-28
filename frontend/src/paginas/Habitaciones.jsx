@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Edit2, Trash2, BedDouble, Lock, Users } from 'lucide-react';
+import { Plus, Edit2, Trash2, Power, BedDouble, Lock, Users } from 'lucide-react';
 import { api } from '../servicios/clienteApi';
 import { usarAutenticacion } from '../contextos/ContextoAutenticacion';
 import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import InsigniaEstado from '../componentes/InsigniaEstado';
 import ModalBase from '../componentes/ModalBase';
+import HistorialHabitacionesPanel from '../componentes/HistorialHabitacionesPanel';
 import { formatearFecha, formatearFechaHora, formatearMoneda } from '../utilidades/formato';
 import './Habitaciones.css';
 
@@ -99,6 +100,24 @@ export default function Habitaciones() {
     try {
       await api.parcial(`/habitaciones/${habId}/estado`, { estadoOperativo });
       exito('Estado operativo actualizado.');
+      cargarTodo();
+    } catch (err) {
+      error(err.message);
+    }
+  };
+
+  const alternarEstadoHabitacion = async (hab) => {
+    const accion = hab.activo ? 'desactivar' : 'activar';
+    if (!window.confirm(`¿Deseas ${accion} la Hab. ${hab.numero}?`)) return;
+    try {
+      await api.actualizar(`/habitaciones/${hab.habitacionId}`, {
+        tipoHabitacionId: hab.tipoHabitacionId,
+        numero: hab.numero,
+        piso: hab.piso,
+        notas: hab.notas || '',
+        activo: !hab.activo
+      });
+      exito(hab.activo ? 'Habitación desactivada.' : 'Habitación activada.');
       cargarTodo();
     } catch (err) {
       error(err.message);
@@ -264,6 +283,9 @@ export default function Habitaciones() {
               <button type="button" className={`pestana ${pestana === 'tiposTarifas' ? 'activa' : ''}`} onClick={() => setPestana('tiposTarifas')}>
                 Tipos y Tarifas ({tipos.length})
               </button>
+              <button type="button" className={`pestana ${pestana === 'historial' ? 'activa' : ''}`} onClick={() => setPestana('historial')}>
+                Historial de Habitaciones
+              </button>
             </>
           )}
         </div>
@@ -342,10 +364,29 @@ export default function Habitaciones() {
                         </span>
                       ) : (
                         <>
-                          {h.estadoOperativo === 'RESERVADA' && (
+                          {h.estadoOperativo === 'RESERVADA' ? (
                             <span className="insignia insignia-advertencia" title="Se gestiona desde Calendario y Reservas">
                               <Lock size={11} /> Reservada
                             </span>
+                          ) : esRecepcionOAdmin && (
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={h.estadoOperativo === 'DISPONIBLE'}
+                              className={`hab-switch ${h.estadoOperativo === 'DISPONIBLE' ? 'activo' : 'bloqueada'}`}
+                              title={h.estadoOperativo === 'DISPONIBLE' ? 'Disponible (clic para bloquear)' : 'Bloqueada (clic para habilitar)'}
+                              onClick={() => cambiarEstadoOperativo(
+                                h.habitacionId,
+                                h.estadoOperativo === 'DISPONIBLE' ? 'BLOQUEADA' : 'DISPONIBLE'
+                              )}
+                            >
+                              <span className="hab-switch-etiqueta">
+                                {h.estadoOperativo === 'DISPONIBLE' ? 'Disp.' : 'Bloq.'}
+                              </span>
+                              <span className="hab-switch-pista">
+                                <span className="hab-switch-pulgar" />
+                              </span>
+                            </button>
                           )}
                           {esAdmin && (
                             <button type="button" className="boton boton-secundario boton-pequeno" title="Editar habitación" onClick={() => setModalHab({ ...h })}>
@@ -372,11 +413,10 @@ export default function Habitaciones() {
                         </span>
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--texto-secundario)' }}>
-                        Salida: <strong>{formatearFechaHora(h.estadiaActual.fechaFin)}</strong>
-                        {h.estadiaActual.acompanantesCount > 0 ? ` · +${h.estadiaActual.acompanantesCount} acomp.` : ''}
+                        Entrada: <strong>{formatearFechaHora(h.estadiaActual.fechaInicio)}</strong>
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--texto-tenue)' }}>
-                        {h.estadiaActual.codigoReserva}{h.estadiaActual.esGrupal ? ' · Grupal' : ''}
+                      <div style={{ fontSize: 11.5, color: 'var(--texto-secundario)' }}>
+                        Salida: <strong>{formatearFechaHora(h.estadiaActual.fechaFin)}</strong>
                       </div>
                     </div>
                   )}
@@ -405,20 +445,6 @@ export default function Habitaciones() {
                       <option value="MANTENIMIENTO">MANTENIMIENTO</option>
                     </select>
                   </div>
-
-                  {esRecepcionOAdmin && h.estadoOperativo !== 'OCUPADA' && h.estadoOperativo !== 'RESERVADA' && (
-                    <div className="campo-grupo" style={{ marginBottom: 0 }}>
-                      <label className="campo-etiqueta">Estado Operativo</label>
-                      <select
-                        className="campo-seleccion"
-                        value={h.estadoOperativo}
-                        onChange={(e) => cambiarEstadoOperativo(h.habitacionId, e.target.value)}
-                      >
-                        <option value="DISPONIBLE">DISPONIBLE</option>
-                        <option value="BLOQUEADA">BLOQUEADA</option>
-                      </select>
-                    </div>
-                  )}
                 </div>
               ))}
             </div>
@@ -474,7 +500,15 @@ export default function Habitaciones() {
                               <button type="button" className="boton boton-secundario boton-pequeno" title="Editar habitación" onClick={() => setModalHab({ ...h })}>
                                 <Edit2 size={13} />
                               </button>
-                              <button type="button" className="boton boton-peligro boton-pequeno" title="Eliminar habitación" onClick={() => eliminarHabitacion(h)}>
+                              <button
+                                type="button"
+                                className="boton boton-secundario boton-pequeno"
+                                title={h.activo ? 'Desactivar habitación' : 'Activar habitación'}
+                                onClick={() => alternarEstadoHabitacion(h)}
+                              >
+                                <Power size={13} />
+                              </button>
+                              <button type="button" className="boton boton-secundario boton-pequeno" title="Eliminar habitación" onClick={() => eliminarHabitacion(h)}>
                                 <Trash2 size={13} />
                               </button>
                             </div>
@@ -488,6 +522,10 @@ export default function Habitaciones() {
             </table>
           </div>
         </div>
+      )}
+
+      {pestana === 'historial' && esRecepcionOAdmin && (
+        <HistorialHabitacionesPanel habitaciones={habitaciones} />
       )}
 
       {pestana === 'tiposTarifas' && (
@@ -553,7 +591,7 @@ export default function Habitaciones() {
                               <button type="button" className="boton boton-secundario boton-pequeno" title="Editar tipo" onClick={() => abrirEditarTipo(t)}>
                                 <Edit2 size={13} />
                               </button>
-                              <button type="button" className="boton boton-peligro boton-pequeno" title="Eliminar tipo" onClick={() => eliminarTipo(t)}>
+                              <button type="button" className="boton boton-secundario boton-pequeno" title="Eliminar tipo" onClick={() => eliminarTipo(t)}>
                                 <Trash2 size={13} />
                               </button>
                             </div>
@@ -625,7 +663,7 @@ export default function Habitaciones() {
                             >
                               <Edit2 size={13} />
                             </button>
-                            <button type="button" className="boton boton-peligro boton-pequeno" onClick={() => eliminarTarifa(ta)}>
+                            <button type="button" className="boton boton-secundario boton-pequeno" title="Eliminar tarifa" onClick={() => eliminarTarifa(ta)}>
                               <Trash2 size={13} />
                             </button>
                           </div>

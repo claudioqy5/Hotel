@@ -425,10 +425,14 @@ public class ServicioReservas
         decimal TotalExcedente,
         List<ItemExcedenteHabitacion> Items);
 
-    public async Task<ResultadoExcedente> CalcularExcedenteAsync(int reservaId, DateTime? hasta = null, int toleranciaMinutos = 15)
+    public async Task<ResultadoExcedente> CalcularExcedenteAsync(int reservaId, DateTime? hasta = null, int? toleranciaMinutos = null)
     {
         var fechaCorte = hasta ?? DateTime.Now;
-        var toleranciaSegura = Math.Clamp(toleranciaMinutos, 0, 180);
+        var tolValor = toleranciaMinutos ?? (await _contexto.ConfiguracionesHotel
+            .Where(c => c.ConfiguracionHotelId == 1)
+            .Select(c => (int?)c.ToleranciaMinutos)
+            .FirstOrDefaultAsync() ?? 15);
+        var toleranciaSegura = Math.Clamp(tolValor, 0, 180);
         var reserva = await _contexto.Reservas
             .Include(r => r.HabitacionesAsignadas).ThenInclude(rh => rh.Habitacion)
             .FirstOrDefaultAsync(r => r.ReservaId == reservaId)
@@ -501,7 +505,7 @@ public class ServicioReservas
         int reservaId,
         int usuarioId,
         DateTime? hasta = null,
-        int toleranciaMinutos = 15)
+        int? toleranciaMinutos = null)
     {
         var calculo = await CalcularExcedenteAsync(reservaId, hasta, toleranciaMinutos);
         if (!calculo.TieneExcedente)
@@ -549,9 +553,15 @@ public class ServicioReservas
         return (cargosAgregados, Math.Round(totalAplicado, 2), calculo);
     }
 
-    public async Task<Reserva> HacerCheckOutAsync(int reservaId, int usuarioId, int toleranciaMinutos = 15)
+    public async Task<Reserva> HacerCheckOutAsync(
+        int reservaId,
+        int usuarioId,
+        int? toleranciaMinutos = null,
+        string? tipoObservacion = null,
+        string? observacion = null)
     {
         var reserva = await _contexto.Reservas
+            .Include(r => r.HuespedTitular)
             .Include(r => r.HabitacionesAsignadas).ThenInclude(rh => rh.Habitacion)
             .Include(r => r.HabitacionesAsignadas).ThenInclude(rh => rh.Acompanantes)
             .FirstOrDefaultAsync(r => r.ReservaId == reservaId)
@@ -596,6 +606,25 @@ public class ServicioReservas
             {
                 acomp.FechaSalida = DateTime.Now;
             }
+        }
+
+        if (reserva.HuespedTitular != null && !string.IsNullOrWhiteSpace(observacion))
+        {
+            var tipoLimpio = (tipoObservacion ?? "NEUTRAL").Trim().ToUpperInvariant();
+            if (tipoLimpio != "BUENA" && tipoLimpio != "MALA")
+                tipoLimpio = "NEUTRAL";
+
+            var notaNueva = $"[{DateTime.Now:dd/MM/yyyy}] {observacion.Trim()}";
+            var combinada = string.IsNullOrWhiteSpace(reserva.HuespedTitular.Observacion)
+                ? notaNueva
+                : $"{notaNueva} | {reserva.HuespedTitular.Observacion}";
+
+            if (combinada.Length > 500)
+                combinada = combinada[..500];
+
+            reserva.HuespedTitular.TipoObservacion = tipoLimpio;
+            reserva.HuespedTitular.Observacion = combinada;
+            reserva.HuespedTitular.FechaObservacion = DateTime.Now;
         }
 
         reserva.Estado = "CHECK_OUT";

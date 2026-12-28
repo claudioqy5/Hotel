@@ -522,6 +522,9 @@ public class HuespedesControlador : ControllerBase
             FechaNacimiento = solicitud.FechaNacimiento?.Date,
             Telefono = solicitud.Telefono?.Trim(),
             Email = solicitud.Email?.Trim(),
+            TipoObservacion = string.IsNullOrWhiteSpace(solicitud.Observacion) ? null : (solicitud.TipoObservacion ?? "NEUTRAL").Trim().ToUpperInvariant(),
+            Observacion = string.IsNullOrWhiteSpace(solicitud.Observacion) ? null : solicitud.Observacion.Trim(),
+            FechaObservacion = string.IsNullOrWhiteSpace(solicitud.Observacion) ? null : DateTime.Now,
             FechaRegistro = DateTime.Now
         };
 
@@ -553,7 +556,119 @@ public class HuespedesControlador : ControllerBase
         huesped.Telefono = solicitud.Telefono?.Trim();
         huesped.Email = solicitud.Email?.Trim();
 
+        var nuevaObs = string.IsNullOrWhiteSpace(solicitud.Observacion) ? null : solicitud.Observacion.Trim();
+        if (nuevaObs == null)
+        {
+            huesped.TipoObservacion = null;
+            huesped.Observacion = null;
+            huesped.FechaObservacion = null;
+        }
+        else
+        {
+            var tipoLimpio = (solicitud.TipoObservacion ?? "NEUTRAL").Trim().ToUpperInvariant();
+            if (tipoLimpio != "BUENA" && tipoLimpio != "MALA") tipoLimpio = "NEUTRAL";
+            if (huesped.Observacion != nuevaObs || huesped.TipoObservacion != tipoLimpio)
+                huesped.FechaObservacion = DateTime.Now;
+            huesped.TipoObservacion = tipoLimpio;
+            huesped.Observacion = nuevaObs;
+        }
+
         await _contexto.SaveChangesAsync();
         return Ok(huesped);
+    }
+
+    [HttpPatch("{id:int}/estado")]
+    public async Task<IActionResult> CambiarEstado(int id)
+    {
+        var huesped = await _contexto.Huespedes.FirstOrDefaultAsync(h => h.HuespedId == id);
+        if (huesped == null) return NotFound(new { mensaje = "Huésped no encontrado." });
+
+        huesped.Activo = !huesped.Activo;
+        await _contexto.SaveChangesAsync();
+        return Ok(huesped);
+    }
+
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> Eliminar(int id)
+    {
+        var huesped = await _contexto.Huespedes.FirstOrDefaultAsync(h => h.HuespedId == id);
+        if (huesped == null) return NotFound(new { mensaje = "Huésped no encontrado." });
+
+        var tieneReservas = await _contexto.Reservas.AnyAsync(r => r.HuespedTitularId == id);
+        var tieneFolios = await _contexto.Folios.AnyAsync(f => f.HuespedId == id);
+        var tieneEstadias = await _contexto.EstadiaAcompanantes.AnyAsync(a => a.HuespedId == id);
+
+        if (tieneReservas || tieneFolios || tieneEstadias)
+            return BadRequest(new { mensaje = "No se puede eliminar este huésped porque tiene reservas, cuentas o estadías asociadas. Puedes desactivarlo en su lugar." });
+
+        _contexto.Huespedes.Remove(huesped);
+        await _contexto.SaveChangesAsync();
+        return Ok(new { mensaje = "Huésped eliminado correctamente." });
+    }
+}
+
+[ApiController]
+[Route("api/configuracion")]
+[Authorize]
+public class ConfiguracionControlador : ControllerBase
+{
+    private readonly ContextoHotel _contexto;
+
+    public ConfiguracionControlador(ContextoHotel contexto)
+    {
+        _contexto = contexto;
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Obtener()
+    {
+        var config = await _contexto.ConfiguracionesHotel.FirstOrDefaultAsync(c => c.ConfiguracionHotelId == 1);
+        if (config == null)
+        {
+            config = new ConfiguracionHotel
+            {
+                ConfiguracionHotelId = 1,
+                ToleranciaMinutos = 15,
+                TipoCambioUsd = 3.75m,
+                TipoCambioEur = 4.05m,
+                FechaActualizacion = DateTime.Now
+            };
+            _contexto.ConfiguracionesHotel.Add(config);
+            await _contexto.SaveChangesAsync();
+        }
+        return Ok(config);
+    }
+
+    [HttpPut]
+    [Authorize(Roles = "ADMINISTRADOR")]
+    public async Task<IActionResult> Actualizar([FromBody] SolicitudActualizarConfiguracion solicitud)
+    {
+        var config = await _contexto.ConfiguracionesHotel.FirstOrDefaultAsync(c => c.ConfiguracionHotelId == 1);
+        if (config == null)
+        {
+            config = new ConfiguracionHotel { ConfiguracionHotelId = 1 };
+            _contexto.ConfiguracionesHotel.Add(config);
+        }
+
+        if (solicitud.ToleranciaMinutos.HasValue)
+            config.ToleranciaMinutos = Math.Clamp(solicitud.ToleranciaMinutos.Value, 0, 180);
+
+        if (solicitud.TipoCambioUsd.HasValue)
+        {
+            if (solicitud.TipoCambioUsd.Value <= 0)
+                return BadRequest(new { mensaje = "El tipo de cambio USD debe ser mayor a cero." });
+            config.TipoCambioUsd = Math.Round(solicitud.TipoCambioUsd.Value, 4);
+        }
+
+        if (solicitud.TipoCambioEur.HasValue)
+        {
+            if (solicitud.TipoCambioEur.Value <= 0)
+                return BadRequest(new { mensaje = "El tipo de cambio EUR debe ser mayor a cero." });
+            config.TipoCambioEur = Math.Round(solicitud.TipoCambioEur.Value, 4);
+        }
+
+        config.FechaActualizacion = DateTime.Now;
+        await _contexto.SaveChangesAsync();
+        return Ok(config);
     }
 }

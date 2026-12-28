@@ -87,5 +87,13 @@ public record SolicitudHuesped(
     [MaxLength(60)] string? Nacionalidad,
     DateTime? FechaNacimiento,
     [MaxLength(30)] string? Telefono,
-    [MaxLength(120)] string? Email
+    [MaxLength(120)] string? Email,
+    [MaxLength(20)] string? TipoObservacion = null,
+    [MaxLength(500)] string? Observacion = null
+);
+
+public record SolicitudActualizarConfiguracion(
+    int? ToleranciaMinutos = null,
+    decimal? TipoCambioUsd = null,
+    decimal? TipoCambioEur = null
 );

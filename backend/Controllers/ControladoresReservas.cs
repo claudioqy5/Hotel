@@ -415,11 +415,11 @@ public class ReservasControlador : ControllerBase
     }
 
     [HttpGet("{id:int}/excedente")]
-    public async Task<IActionResult> ObtenerExcedente(int id, [FromQuery] int toleranciaMinutos = 15)
+    public async Task<IActionResult> ObtenerExcedente(int id, [FromQuery] int? toleranciaMinutos = null)
         => Ok(await _servicioReservas.CalcularExcedenteAsync(id, null, toleranciaMinutos));
 
     [HttpPost("{id:int}/aplicar-excedente")]
-    public async Task<IActionResult> AplicarExcedente(int id, [FromQuery] int toleranciaMinutos = 15)
+    public async Task<IActionResult> AplicarExcedente(int id, [FromQuery] int? toleranciaMinutos = null)
     {
         var (cargosAgregados, totalAplicado, detalle) = await _servicioReservas.AplicarExcedenteAsync(id, User.ObtenerUsuarioId(), null, toleranciaMinutos);
         return Ok(new
@@ -431,9 +431,14 @@ public class ReservasControlador : ControllerBase
     }
 
     [HttpPost("{id:int}/check-out")]
-    public async Task<IActionResult> CheckOut(int id, [FromQuery] int toleranciaMinutos = 15)
+    public async Task<IActionResult> CheckOut(int id, [FromQuery] int? toleranciaMinutos = null, [FromBody] SolicitudCheckOut? solicitud = null)
     {
-        var reserva = await _servicioReservas.HacerCheckOutAsync(id, User.ObtenerUsuarioId(), toleranciaMinutos);
+        var reserva = await _servicioReservas.HacerCheckOutAsync(
+            id,
+            User.ObtenerUsuarioId(),
+            toleranciaMinutos,
+            solicitud?.TipoObservacion,
+            solicitud?.Observacion);
         return Ok(new { reserva.ReservaId, reserva.CodigoReserva, reserva.Estado, reserva.FechaCheckOutReal });
     }
 

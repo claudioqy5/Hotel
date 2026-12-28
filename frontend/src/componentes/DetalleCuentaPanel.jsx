@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, CreditCard, FileText, Trash2, Percent, Lock, Printer, X } from 'lucide-react';
+import { Plus, CreditCard, FileText, Trash2, Lock, Printer, X } from 'lucide-react';
 import { api } from '../servicios/clienteApi';
 import { usarNotificaciones } from '../contextos/ContextoNotificaciones';
 import InsigniaEstado from './InsigniaEstado';
@@ -21,11 +21,24 @@ export default function DetalleCuentaPanel({
   const [cargando, setCargando] = useState(false);
 
   const [modalCargo, setModalCargo] = useState(null);
-  const [modalDescuento, setModalDescuento] = useState(null);
   const [modalPago, setModalPago] = useState(null);
   const [modalComprobante, setModalComprobante] = useState(null);
   const [modalAnulacion, setModalAnulacion] = useState(null);
   const [comprobanteVer, setComprobanteVer] = useState(null);
+  const [configTc, setConfigTc] = useState({ usd: 3.75, eur: 4.05 });
+
+  useEffect(() => {
+    api.obtener('/configuracion')
+      .then((cfg) => {
+        if (cfg) {
+          setConfigTc({
+            usd: Number(cfg.tipoCambioUsd) > 0 ? Number(cfg.tipoCambioUsd) : 3.75,
+            eur: Number(cfg.tipoCambioEur) > 0 ? Number(cfg.tipoCambioEur) : 4.05
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const cargarDetalle = async (id = folioId) => {
     if (!id) {
@@ -63,21 +76,6 @@ export default function DetalleCuentaPanel({
       });
       exito('Cargo agregado a la cuenta.');
       setModalCargo(null);
-      await notificarCambio();
-    } catch (err) {
-      error(err.message);
-    }
-  };
-
-  const aplicarDescuento = async (e) => {
-    e.preventDefault();
-    try {
-      await api.parcial(`/folios/cargos/${modalDescuento.folioCargoId}/descuento`, {
-        descuento: Number(modalDescuento.descuento),
-        motivo: modalDescuento.motivo
-      });
-      exito('Descuento aplicado y auditado.');
-      setModalDescuento(null);
       await notificarCambio();
     } catch (err) {
       error(err.message);
@@ -234,7 +232,15 @@ export default function DetalleCuentaPanel({
                   {detalle.cargos.map((c) => (
                     <tr key={c.folioCargoId} className={c.anulado ? 'fila-anulada' : ''}>
                       <td>
-                        <div>{c.descripcion}</div>
+                        <div>
+                          {c.descripcion && c.descripcion.startsWith('Tiempo extra ') && c.descripcion.includes(' · ')
+                            ? c.descripcion.split(' · ').map((parte, idx) => (
+                                <div key={idx} style={idx > 0 ? { fontSize: 12, color: 'var(--texto-secundario)' } : undefined}>
+                                  {parte}
+                                </div>
+                              ))
+                            : c.descripcion}
+                        </div>
                         {c.comprobanteCodigo && !c.anulado && (
                           <span className="insignia insignia-info" style={{ marginTop: 3 }}>
                             Comp.: {c.comprobanteCodigo}
@@ -246,24 +252,14 @@ export default function DetalleCuentaPanel({
                       <td className="numeros-tabulares"><strong>{formatearMoneda(c.subtotal)}</strong></td>
                       <td>
                         {!c.anulado && detalle.estado === 'ABIERTO' && !c.comprobanteId && (
-                          <div style={{ display: 'flex', gap: 4 }}>
-                            <button
-                              type="button"
-                              className="boton boton-secundario boton-pequeno"
-                              title="Aplicar descuento"
-                              onClick={() => setModalDescuento({ folioCargoId: c.folioCargoId, descuento: c.descuento, motivo: '' })}
-                            >
-                              <Percent size={12} />
-                            </button>
-                            <button
-                              type="button"
-                              className="boton boton-peligro boton-pequeno"
-                              title="Anular cargo"
-                              onClick={() => setModalAnulacion({ tipo: 'cargo', id: c.folioCargoId, motivo: '' })}
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            className="boton boton-secundario boton-pequeno"
+                            title="Anular cargo"
+                            onClick={() => setModalAnulacion({ tipo: 'cargo', id: c.folioCargoId, motivo: '' })}
+                          >
+                            <Trash2 size={12} />
+                          </button>
                         )}
                       </td>
                     </tr>
@@ -326,7 +322,7 @@ export default function DetalleCuentaPanel({
                         {!p.anulado && (
                           <button
                             type="button"
-                            className="boton boton-peligro boton-pequeno"
+                            className="boton boton-secundario boton-pequeno"
                             title="Anular pago"
                             onClick={() => setModalAnulacion({ tipo: 'pago', id: p.pagoId, motivo: '' })}
                           >
@@ -381,7 +377,8 @@ export default function DetalleCuentaPanel({
                             {comp.estado === 'EMITIDO' && (
                               <button
                                 type="button"
-                                className="boton boton-peligro boton-pequeno"
+                                className="boton boton-secundario boton-pequeno"
+                                title="Anular comprobante"
                                 onClick={() => setModalAnulacion({ tipo: 'comprobante', id: comp.comprobanteId, motivo: '' })}
                               >
                                 <Trash2 size={12} />
@@ -491,22 +488,6 @@ export default function DetalleCuentaPanel({
         )}
       </ModalBase>
 
-      <ModalBase abierto={!!modalDescuento} titulo="Aplicar Descuento al Cargo" alCerrar={() => setModalDescuento(null)}>
-        {modalDescuento && (
-          <form onSubmit={aplicarDescuento}>
-            <div className="campo-grupo">
-              <label className="campo-etiqueta">Monto de Descuento (S/)</label>
-              <input type="number" step="0.01" min="0" className="campo-entrada" value={modalDescuento.descuento} onChange={(e) => setModalDescuento({ ...modalDescuento, descuento: e.target.value })} required />
-            </div>
-            <div className="campo-grupo">
-              <label className="campo-etiqueta">Motivo del descuento</label>
-              <input className="campo-entrada" value={modalDescuento.motivo} onChange={(e) => setModalDescuento({ ...modalDescuento, motivo: e.target.value })} required />
-            </div>
-            <button type="submit" className="boton boton-primario">Aplicar Descuento</button>
-          </form>
-        )}
-      </ModalBase>
-
       <ModalBase abierto={!!modalPago} titulo="Registrar Pago" alCerrar={() => setModalPago(null)}>
         {modalPago && (
           <form onSubmit={registrarPago}>
@@ -527,7 +508,7 @@ export default function DetalleCuentaPanel({
                   value={modalPago.moneda}
                   onChange={(e) => {
                     const m = e.target.value;
-                    const tc = m === 'PEN' ? 1 : m === 'USD' ? 3.75 : 4.05;
+                    const tc = m === 'PEN' ? 1 : m === 'USD' ? configTc.usd : configTc.eur;
                     setModalPago({
                       ...modalPago,
                       moneda: m,
@@ -545,7 +526,15 @@ export default function DetalleCuentaPanel({
             <div className="fila-formulario">
               <div className="campo-grupo">
                 <label className="campo-etiqueta">Tipo de Cambio</label>
-                <input type="number" step="0.0001" min="0.01" className="campo-entrada" value={modalPago.tipoCambio} onChange={(e) => setModalPago({ ...modalPago, tipoCambio: e.target.value })} required />
+                <input
+                  type="number"
+                  step="0.0001"
+                  min="0.01"
+                  className="campo-entrada"
+                  value={modalPago.tipoCambio}
+                  readOnly
+                  title="Configurado por el Administrador en Usuarios y Registro → Configuración"
+                />
               </div>
               <div className="campo-grupo">
                 <label className="campo-etiqueta">Monto en {modalPago.moneda}</label>
@@ -707,7 +696,7 @@ export default function DetalleCuentaPanel({
                                 value={modalComprobante.moneda}
                                 onChange={(e) => {
                                   const m = e.target.value;
-                                  const tc = m === 'PEN' ? 1 : m === 'USD' ? 3.75 : 4.05;
+                                  const tc = m === 'PEN' ? 1 : m === 'USD' ? configTc.usd : configTc.eur;
                                   const baseCobro = Math.min(totalSeleccionado, saldoActual);
                                   setModalComprobante({
                                     ...modalComprobante,
@@ -746,7 +735,8 @@ export default function DetalleCuentaPanel({
                                   min="0.01"
                                   className="campo-entrada"
                                   value={modalComprobante.tipoCambio}
-                                  onChange={(e) => setModalComprobante({ ...modalComprobante, tipoCambio: e.target.value })}
+                                  readOnly
+                                  title="Configurado por el Administrador en Usuarios y Registro → Configuración"
                                   required
                                 />
                               </div>

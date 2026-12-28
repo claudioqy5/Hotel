@@ -24,7 +24,11 @@ public class ProductosControlador : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> Listar([FromQuery] string? categoria = null, [FromQuery] bool? soloVendibles = null, [FromQuery] bool? soloStockBajo = null)
+    public async Task<IActionResult> Listar(
+        [FromQuery] string? categoria = null,
+        [FromQuery] bool? soloVendibles = null,
+        [FromQuery] bool? soloStockBajo = null,
+        [FromQuery] bool ordenarPorVentas = false)
     {
         var q = _contexto.Productos.AsQueryable();
         if (!string.IsNullOrWhiteSpace(categoria)) q = q.Where(p => p.Categoria == categoria);
@@ -32,6 +36,22 @@ public class ProductosControlador : ControllerBase
         if (soloStockBajo == true) q = q.Where(p => p.Activo && p.StockActual <= p.StockMinimo);
 
         var lista = await q.OrderBy(p => p.Categoria).ThenBy(p => p.Nombre).ToListAsync();
+
+        if (ordenarPorVentas)
+        {
+            var ventasPorProducto = await _contexto.FolioCargos
+                .Where(c => !c.Anulado && c.ProductoId.HasValue && (c.TipoCargo == "PRODUCTO_POS" || c.TipoCargo == "MINIBAR"))
+                .GroupBy(c => c.ProductoId!.Value)
+                .Select(g => new { ProductoId = g.Key, Cantidad = g.Sum(x => x.Cantidad) })
+                .ToDictionaryAsync(x => x.ProductoId, x => x.Cantidad);
+
+            lista = lista
+                .OrderByDescending(p => ventasPorProducto.GetValueOrDefault(p.ProductoId, 0m))
+                .ThenBy(p => p.Categoria)
+                .ThenBy(p => p.Nombre)
+                .ToList();
+        }
+
         return Ok(lista);
     }
 

@@ -99,7 +99,9 @@ export default function BarraLateral({ abiertaMovil, alCerrarMovil }) {
           <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--texto-principal)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {usuario?.nombres} {usuario?.apellidos}
           </div>
-          <div style={{ fontSize: 11, color: 'var(--texto-tenue)' }}>{usuario?.rol}</div>
+          <div style={{ fontSize: 11, color: 'var(--texto-tenue)' }}>
+            {usuario?.rol === 'HOUSEKEEPING' ? 'LIMPIEZA' : usuario?.rol}
+          </div>
         </div>
         <button
           type="button"

@@ -60,3 +60,63 @@
   gap: 3px;
   font-size: 12px;
 }
+
+.hab-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 3px 2px 7px;
+  border: 1px solid var(--borde-suave);
+  border-radius: 999px;
+  background: #ffffff;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.hab-switch.activo {
+  color: #15803d;
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+
+.hab-switch.bloqueada {
+  color: #b91c1c;
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.hab-switch-etiqueta {
+  line-height: 1;
+}
+
+.hab-switch-pista {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  border-radius: 999px;
+  background: #ef4444;
+  transition: background-color 0.18s ease;
+}
+
+.hab-switch.activo .hab-switch-pista {
+  background: #16a34a;
+}
+
+.hab-switch-pulgar {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: transform 0.18s ease;
+}
+
+.hab-switch.activo .hab-switch-pulgar {
+  transform: translateX(12px);
+}
